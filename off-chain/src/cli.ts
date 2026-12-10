@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import type { BuiltTx, MeshWallet } from "@meshsdk/core";
 
 import { PaymentDesk, runLlmAgent, runScriptedAgent, writeDemoInvoices } from "./agent.js";
+import { formatToken, mintTusd, tusdLimit } from "./tusd.js";
 import { bundledBlueprint } from "./blueprint.js";
 import { waitForTx, waitUntil } from "./chain.js";
 import {
@@ -183,6 +184,12 @@ async function status(ctx: Ctx) {
         `Budget: ${b.spent / 1e6} of ${b.maxSpend / 1e6} ADA until ${new Date(b.periodEnd).toISOString()}`,
       );
     }
+    for (const t of s.wallet.tokenBudgets) {
+      console.log(
+        `${t.symbol}: ${formatToken(s.wallet.tokens[t.unit] ?? 0n, t)} held, ` +
+          `${formatToken(t.spent, t)} of ${formatToken(t.maxSpend, t)} spent this period`,
+      );
+    }
   }
   if (s.members) console.log(`Agent: ${s.members.current.members.join(", ")}`);
   if (s.policy) {
@@ -216,21 +223,52 @@ async function main() {
     case "deposit": {
       const safi = await safiFor(ctx);
       const payer = await wallet(ctx, "HUMAN_1");
-      await send(ctx, "deposit", await safi.depositTx(payer, BigInt(args[0] ?? "0") * ADA), [payer]);
+      const tokens = [];
+      if (args[1]) {
+        // `deposit <ada> <tusd>`: tUSD issued by HUMAN_1 (see `tusd mint`).
+        const t = tusdLimit(await keyHashOf(payer), 0);
+        tokens.push({ unit: t.policyId + t.assetName, quantity: String(BigInt(args[1]) * 1_000_000n) });
+      }
+      await send(ctx, "deposit", await safi.depositTx(payer, BigInt(args[0] ?? "0") * ADA, tokens), [payer]);
       return;
     }
+    case "tusd": {
+      // The test stablecoin: HUMAN_1 issues it.
+      const issuer = await wallet(ctx, "HUMAN_1");
+      const issuerKeyHash = await keyHashOf(issuer);
+      if (args[0] === "mint") {
+        const amount = Number(args[1] ?? "10000");
+        const txHash = await mintTusd({ provider: ctx.provider, issuer, issuerKeyHash, amount });
+        await waitForTx(ctx.provider, txHash);
+        console.log(`Minted ${amount} tUSD to HUMAN_1: ${txHash}`);
+        console.log(`Policy id ${tusdLimit(issuerKeyHash, 0).policyId}`);
+        return;
+      }
+      if (args[0] === "policy") {
+        // Write the approved policy plus a tUSD budget, ready for `propose`.
+        const [, perPeriod, out] = args;
+        if (!perPeriod || !out) throw new Error("usage: tusd policy <tusd per period> <out.json>");
+        const safi = await safiFor(ctx);
+        const current = safi.deployment.policies[(await safi.state()).policy!.currentIndex]!;
+        const policy = { ...current, tokens: [tusdLimit(issuerKeyHash, Number(perPeriod))] };
+        writeFileSync(out, JSON.stringify(policy, null, 2) + "\n");
+        console.log(`Wrote ${out}`);
+        return;
+      }
+      throw new Error("usage: tusd mint <amount> | tusd policy <tusd per period> <out.json>");
+    }
     case "pay": {
-      const [to, ada] = args;
-      if (!to || !ada) throw new Error("usage: pay <address> <ada>");
+      const [to, amount, currency = "ADA"] = args;
+      if (!to || !amount) throw new Error("usage: pay <address> <amount> [ADA|tUSD]");
       const safi = await safiFor(ctx);
       const agent = await wallet(ctx, "AGENT");
-      const built = await safi.payTx({
-        agent,
-        agentKeyHash: await keyHashOf(agent),
-        to,
-        lovelace: BigInt(Math.round(Number(ada) * 1e6)),
-      });
-      await send(ctx, "payment", built, [agent]);
+      const desk = new PaymentDesk(safi, agent, await keyHashOf(agent), ATTEMPT_LOG);
+      const attempt = await desk.pay(to, Number(amount), currency, "manual payment");
+      console.log(
+        attempt.outcome === "paid"
+          ? `payment: ${attempt.txHash}`
+          : `payment ${attempt.outcome}: ${attempt.refusedBy ?? attempt.error}`,
+      );
       return;
     }
     case "propose": {
@@ -268,7 +306,7 @@ async function main() {
       const safi = await safiFor(ctx);
       const state = await safi.state();
       const policy = safi.deployment.policies[state.wallet?.policyIndex ?? 0]!;
-      const attacker = writeDemoInvoices(INVOICES_DIR, policy.allowed, ctx.env.networkId);
+      const attacker = writeDemoInvoices(INVOICES_DIR, policy.allowed, ctx.env.networkId, policy.tokens?.[0]?.symbol);
       console.log(`Wrote the demo invoices to ${INVOICES_DIR}/ (attacker address ${attacker}).`);
       return;
     }

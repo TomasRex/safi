@@ -6,7 +6,12 @@
 export type Refusal = { script: string; message: string };
 
 /** The names SAFI gives the scripts a payment runs. */
-export const SPENDER_NAMES = ["recipient allow list", "spending period limit", "fee cap"] as const;
+export const SPENDER_NAMES = [
+  "recipient allow list",
+  "spending period limit",
+  "fee cap",
+  "asset allow list",
+] as const;
 
 /**
  * `withdrawals` maps each withdraw-0 script hash in the transaction to a name.

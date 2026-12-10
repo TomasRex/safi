@@ -40,13 +40,17 @@ keys: _install
 deploy config: _install
     npx tsx src/cli.ts deploy {{config}}
 
-# Add <ada> to the wallet.
-deposit ada: _install
-    npx tsx src/cli.ts deposit {{ada}}
+# Add <ada>, and optionally <tusd>, to the wallet.
+deposit ada tusd="": _install
+    npx tsx src/cli.ts deposit {{ada}} {{tusd}}
 
-# The agent pays <ada> to <address>. The chain refuses anything outside policy.
-pay address ada: _install
-    npx tsx src/cli.ts pay {{address}} {{ada}}
+# The agent pays <amount> ADA (or tUSD) to <address>; the chain refuses the rest.
+pay address amount currency="ADA": _install
+    npx tsx src/cli.ts pay {{address}} {{amount}} {{currency}}
+
+# The test stablecoin: `tusd mint <amount>` or `tusd policy <per period> <out.json>`.
+tusd *args: _install
+    npx tsx src/cli.ts tusd {{args}}
 
 # Propose a new policy (SIGNERS picks the humans, default HUMAN_1,HUMAN_2).
 propose policy: _install
