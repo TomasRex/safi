@@ -1,0 +1,39 @@
+# Every push: the Aiken tests, then the devnet end-to-end suite. The devnet is
+# required (CARDANO_INIT_REQUIRE_DEVNET=1), so a green run means the 21
+# end-to-end tests ran against a real local chain, none skipped.
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARDANO_INIT_REQUIRE_DEVNET: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: extractions/setup-just@v2
+
+      - name: Install Aiken v1.1.24
+        run: |
+          curl -fsSL https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-x86_64-unknown-linux-musl.tar.gz \
+            | sudo tar -xz -C /usr/local/bin --strip-components=1 aiken-x86_64-unknown-linux-musl/aiken
+          aiken --version
+
+      - name: Install Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0
+
+      - name: Build
+        run: just build
+
+      - name: Test (Aiken, then the devnet end to end)
+        run: just test
