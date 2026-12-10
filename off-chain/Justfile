@@ -48,6 +48,15 @@ deposit ada tusd="": _install
 pay address amount currency="ADA": _install
     npx tsx src/cli.ts pay {{address}} {{amount}} {{currency}}
 
+# Pause switch: `pause launch` once, `pause policy <out.json>` for a policy
+# that obeys it, then `pause [HUMAN_n]` (one human, at once).
+pause *args: _install
+    npx tsx src/cli.ts pause {{args}}
+
+# The quorum resumes the agent after the wait (SIGNERS picks the humans).
+resume: _install
+    npx tsx src/cli.ts resume
+
 # The test stablecoin: `tusd mint <amount>` or `tusd policy <per period> <out.json>`.
 tusd *args: _install
     npx tsx src/cli.ts tusd {{args}}

@@ -168,6 +168,7 @@ function addresses(safi: Safi) {
       ]),
     ),
     ...Object.fromEntries((safi.deployment.policies[0]!.tokens ?? []).map((t) => [`${t.symbol}Policy`, t.policyId])),
+    ...(s.pause ? { pauseSwitch: s.pause.address, pauseSwitchPolicy: s.pause.policyId } : {}),
   };
 }
 
@@ -201,6 +202,13 @@ async function status(ctx: Ctx) {
     }
   }
   if (s.members) console.log(`Agent: ${s.members.current.members.join(", ")}`);
+  if (s.pause) {
+    console.log(
+      s.pause.active
+        ? `Pause switch: agent active${s.pause.paused ? " (resumed)" : ""}`
+        : `Pause switch: PAUSED${s.pause.resumeAt ? `, resumes ${new Date(s.pause.resumeAt).toISOString()}` : ""}`,
+    );
+  }
   if (s.policy) {
     console.log(`Approved policy: #${s.policy.currentIndex}`);
     if (s.policy.next) {
@@ -246,6 +254,39 @@ async function main() {
         tokens.push({ unit: t.policyId + t.assetName, quantity: String(BigInt(args[1]) * 1_000_000n) });
       }
       await send(ctx, "deposit", await safi.depositTx(payer, BigInt(args[0] ?? "0") * ADA, tokens), [payer]);
+      return;
+    }
+    case "pause": {
+      const safi = await safiFor(ctx);
+      if (args[0] === "launch") {
+        const payer = await wallet(ctx, "HUMAN_1");
+        const built = await safi.launchPauseTx(payer);
+        await send(ctx, "pause switch", built, [payer]);
+        saveDeployment(safi.deployment, ctx.path, { addresses: addresses(safi) });
+        console.log(`Pause switch at ${safi.scripts.pause!.address}`);
+        return;
+      }
+      if (args[0] === "policy") {
+        // Write the approved policy plus the pause guard, ready for `propose`.
+        if (!args[1]) throw new Error("usage: pause policy <out.json>");
+        const current = safi.deployment.policies[(await safi.state()).policy!.currentIndex]!;
+        writeFileSync(args[1], JSON.stringify({ ...current, pauseGuard: true }, null, 2) + "\n");
+        console.log(`Wrote ${args[1]}`);
+        return;
+      }
+      // `pause [HUMAN_n]`: one human, no quorum, effective at once.
+      const role = (args[0] ?? "HUMAN_1") as Role;
+      const human = await wallet(ctx, role);
+      await send(ctx, "pause", await safi.pauseTx({ payer: human, signer: await keyHashOf(human) }), [human]);
+      console.log("The agent is paused: every payment is refused until the quorum resumes it.");
+      return;
+    }
+    case "resume": {
+      const safi = await safiFor(ctx);
+      const { wallets, keys } = await signers(ctx);
+      const { built, resumeAt } = await safi.resumeTx({ payer: wallets[0]!, signers: keys });
+      await send(ctx, "resume", built, wallets);
+      console.log(`Payments resume at ${new Date(resumeAt).toISOString()}; any human can pause again before that.`);
       return;
     }
     case "tusd": {
