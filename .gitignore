@@ -27,3 +27,8 @@ Thumbs.db
 # Build outputs of `just build` (regenerated from source)
 on-chain/plutus.json
 blueprint/plutus.json
+
+# Demo runtime files: the agent's inbox and attempt log, devnet logs
+off-chain/invoices/
+off-chain/logs/
+devnet/.yaci-devnet.log

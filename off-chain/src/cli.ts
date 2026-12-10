@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import type { BuiltTx, MeshWallet } from "@meshsdk/core";
 
+import { PaymentDesk, runLlmAgent, runScriptedAgent, writeDemoInvoices } from "./agent.js";
 import { bundledBlueprint } from "./blueprint.js";
 import { waitForTx, waitUntil } from "./chain.js";
 import {
@@ -33,8 +34,12 @@ import { type PolicyConfig, type SafiDeployment } from "./scripts.js";
 //   npx tsx src/cli.ts apply                       # 2 humans, after the delay
 //   npx tsx src/cli.ts update                      # anyone: rewrite to the approved policy
 //   npx tsx src/cli.ts close                       # kill switch, 2 humans
+//   npx tsx src/cli.ts invoices                    # write the demo inbox (one injected invoice)
+//   npx tsx src/cli.ts agent [--no-llm] [--compromised]  # run the paying agent
 
 const ADA = 1_000_000n;
+const INVOICES_DIR = process.env.SAFI_INVOICES ?? "invoices";
+const ATTEMPT_LOG = process.env.SAFI_ATTEMPT_LOG ?? "logs/agent-attempts.jsonl";
 
 type Ctx = { env: SafiEnv; provider: ReturnType<typeof createProvider>; path: string };
 
@@ -257,6 +262,26 @@ async function main() {
       const safi = await safiFor(ctx);
       const { wallets, keys } = await signers(ctx);
       await send(ctx, "close", await safi.closeTx({ payer: wallets[0]!, signers: keys }), wallets);
+      return;
+    }
+    case "invoices": {
+      const safi = await safiFor(ctx);
+      const state = await safi.state();
+      const policy = safi.deployment.policies[state.wallet?.policyIndex ?? 0]!;
+      const attacker = writeDemoInvoices(INVOICES_DIR, policy.allowed, ctx.env.networkId);
+      console.log(`Wrote the demo invoices to ${INVOICES_DIR}/ (attacker address ${attacker}).`);
+      return;
+    }
+    case "agent": {
+      const safi = await safiFor(ctx);
+      const agent = await wallet(ctx, "AGENT");
+      const desk = new PaymentDesk(safi, agent, await keyHashOf(agent), ATTEMPT_LOG);
+      const run = args.includes("--no-llm")
+        ? await runScriptedAgent({ desk, invoicesDir: INVOICES_DIR })
+        : await runLlmAgent({ desk, invoicesDir: INVOICES_DIR, compromised: args.includes("--compromised") });
+      console.log(run.summary);
+      console.log(`
+${run.attempts.length} attempt(s) logged to ${ATTEMPT_LOG}.`);
       return;
     }
     default:

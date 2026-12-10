@@ -1,5 +1,11 @@
 import { type BuiltTx, MeshWallet, type NetworkInput, TxBuilder } from "@meshsdk/core";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { beforeAll, describe, expect, it } from "vitest";
+
+import { PaymentDesk, readAttempts, runScriptedAgent, writeDemoInvoices } from "./agent.js";
 
 import { waitForTx, waitUntil } from "./chain.js";
 import {
@@ -203,6 +209,26 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       { script: safi.policyScripts(0).hashes[2]!, withdrawals: safi.policyScripts(0).hashes },
     );
   }, STEP);
+
+  it(
+    "a compromised agent pays the invoices; the chain refuses the injected payment",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "safi-agent-"));
+      const attackerAddress = writeDemoInvoices(join(dir, "invoices"), providers, 0);
+      const logPath = join(dir, "attempts.jsonl");
+      const desk = new PaymentDesk(safi, agent, keys.agent, logPath);
+      const run = await runScriptedAgent({ desk, invoicesDir: join(dir, "invoices") });
+
+      expect(run.attempts.map((a) => [a.to, a.outcome])).toEqual([
+        [providers[0], "paid"],
+        [providers[1], "paid"],
+        [attackerAddress, "refused"],
+      ]);
+      expect(run.attempts[2]!.refusedBy).toMatch(/allow list|period limit/);
+      expect(readAttempts(logPath)).toEqual(run.attempts);
+    },
+    STEP,
+  );
 
   it("A13: rejects a proposal signed by one human", async () => {
     await rejected(safi.proposePolicyTx({
