@@ -33,6 +33,18 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- SAFI on preprod ---
+# Deploy to preprod from deployments/preprod.config.json (copy the .example
+# next to it). Needs CARDANO_NETWORK=preprod in .env, a provider and the four
+# test wallets in off-chain/.env.local. Writes deployments/preprod.json.
+deploy-preprod:
+    @just -f off-chain/Justfile deploy ../deployments/preprod.config.json
+
+# The read-only panel against the deployment of the network in .env
+# (http://localhost:5173). Long-running: Ctrl-C to stop.
+frontend:
+    @just -f off-chain/Justfile panel
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

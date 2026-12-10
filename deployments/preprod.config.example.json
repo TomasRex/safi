@@ -1,0 +1,14 @@
+{
+  "recovery": "addr_test1... (an address the humans control, e.g. a cold wallet)",
+  "applyDelayMs": 600000,
+  "depositAda": 200,
+  "policy": {
+    "allowed": [
+      "addr_test1... (provider 1)",
+      "addr_test1... (provider 2)"
+    ],
+    "intervalMs": 3600000,
+    "maxSpend": 50000000,
+    "maxFee": 1000000
+  }
+}

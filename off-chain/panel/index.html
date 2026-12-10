@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAFI panel</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e6e9ee; --muted: #8b94a3;
+    --ok: #3ecf8e; --bad: #ff6b6b; --warn: #f5b84b; --accent: #7aa2ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 20px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+  header .tag { color: var(--muted); font-size: 13px; }
+  header .net { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted);
+    border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px; }
+  main { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; padding: 20px 28px 40px; max-width: 1280px; margin: 0 auto; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  section h2 { margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .w4 { grid-column: span 4; } .w8 { grid-column: span 8; } .w12 { grid-column: span 12; } .w6 { grid-column: span 6; }
+  @media (max-width: 900px) { .w4, .w8, .w6 { grid-column: span 12; } }
+  .big { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .mono { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+  .bar { height: 10px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .4s; }
+  .bar.hot > div { background: var(--warn); }
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+  ul.plain li { padding: 7px 0; border-top: 1px solid var(--line); }
+  ul.plain li:first-child { border-top: 0; }
+  .added { color: var(--ok); } .removed { color: var(--bad); text-decoration: line-through; }
+  .pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+  .pill.paid { background: rgba(62,207,142,.15); color: var(--ok); }
+  .pill.refused { background: rgba(255,107,107,.15); color: var(--bad); }
+  .pill.error { background: rgba(245,184,75,.15); color: var(--warn); }
+  .countdown { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--warn); }
+  .countdown.ready { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.refused td { background: rgba(255,107,107,.04); }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  .empty { color: var(--muted); font-style: italic; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13.5px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  #error { display: none; margin: 16px 28px 0; padding: 10px 14px; border-radius: 8px;
+    background: rgba(255,107,107,.12); color: var(--bad); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SAFI Agent Firewall</h1>
+  <span class="tag">The limits an AI agent pays under, read from the chain</span>
+  <span class="net" id="net">connecting…</span>
+</header>
+<div id="error"></div>
+<main id="main">
+  <section class="w4">
+    <h2>Wallet</h2>
+    <div class="big" id="balance">–</div>
+    <div class="sub">held by the smart wallet script</div>
+    <div class="mono" id="address" style="margin-top:8px"></div>
+  </section>
+  <section class="w4">
+    <h2>Budget this period</h2>
+    <div class="big" id="spent">–</div>
+    <div class="bar" id="bar"><div style="width:0"></div></div>
+    <div class="sub" id="period"></div>
+  </section>
+  <section class="w4">
+    <h2>Guards</h2>
+    <dl class="kv" id="guards"></dl>
+  </section>
+  <section class="w6">
+    <h2>Approved providers</h2>
+    <ul class="plain" id="providers"></ul>
+  </section>
+  <section class="w6">
+    <h2>Pending change</h2>
+    <div id="pending"></div>
+  </section>
+  <section class="w12">
+    <h2>Agent attempts</h2>
+    <div id="attempts"></div>
+  </section>
+</main>
+<script>
+const ADA = 1e6;
+let state = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ada = (lovelace) => (Number(lovelace) / ADA).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " ADA";
+const short = (s) => (s.length > 30 ? s.slice(0, 18) + "…" + s.slice(-8) : s);
+const link = (kind, id) => (state?.explorer ? `<a href="${state.explorer}/${kind}/${esc(id)}" target="_blank" rel="noopener">${esc(short(id))}</a>` : esc(short(id)));
+const time = (ms) => new Date(ms).toLocaleString();
+
+function duration(ms) {
+  if (ms <= 0) return "ready to apply";
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return (h ? h + "h " : "") + String(m).padStart(2, "0") + "m " + String(r).padStart(2, "0") + "s";
+}
+
+function render() {
+  const s = state;
+  $("net").textContent = `${s.network} · ${s.provider ?? ""}`;
+  if (!s.deployed) {
+    $("main").innerHTML = `<section class="w12"><span class="empty">No deployment at ${esc(s.path)}. Run the deploy step first.</span></section>`;
+    return;
+  }
+  if (!s.wallet) {
+    $("balance").textContent = "closed";
+    $("address").textContent = "The humans closed this wallet; its funds went to the recovery address.";
+  } else {
+    $("balance").textContent = ada(s.wallet.lovelace);
+    $("address").innerHTML = link("address", s.wallet.address);
+  }
+  const b = s.wallet?.budget;
+  if (b) {
+    const pct = Math.min(100, (b.spent / b.maxSpend) * 100);
+    $("spent").textContent = `${ada(b.spent)} / ${ada(b.maxSpend)}`;
+    $("bar").className = "bar" + (pct > 80 ? " hot" : "");
+    $("bar").firstElementChild.style.width = pct + "%";
+    $("period").textContent = `resets ${time(b.periodEnd)}, fees included`;
+  }
+  const p = s.wallet?.policy ?? s.policy?.current;
+  $("guards").innerHTML = [
+    ["Agent key", s.agent ? `<span class="mono">${esc(short(s.agent.current.join(", ")))}</span>` : "–"],
+    ["Fee cap", p ? ada(p.maxFee) : "–"],
+    ["Period", p ? duration(p.intervalMs).replace("ready to apply", "–") : "–"],
+    ["Changes", `${s.threshold} of ${s.humans.length} humans, then ${duration(s.applyDelayMs)} wait, then ${s.threshold} of ${s.humans.length} again`],
+    ["Kill switch", `${s.threshold} of ${s.humans.length} humans send everything to ${link("address", s.recovery)}`],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+
+  const current = p?.allowed ?? [];
+  const next = s.policy?.next?.allowed ?? null;
+  const rows = current.map((a) => `<li class="mono${next && !next.includes(a) ? " removed" : ""}">${link("address", a)}</li>`);
+  if (next) for (const a of next) if (!current.includes(a)) rows.push(`<li class="mono added">+ ${link("address", a)}</li>`);
+  $("providers").innerHTML = rows.join("") || `<li class="empty">none</li>`;
+
+  renderPending();
+  renderAttempts();
+}
+
+function renderPending() {
+  const s = state;
+  const items = [];
+  if (s.policy?.next) {
+    const n = s.policy.next;
+    const what = n.unknown
+      ? "a policy this panel's deployment file does not know"
+      : `policy #${n.index}: ${n.allowed.length} providers, ${ada(n.maxSpend)} per period, fee cap ${ada(n.maxFee)}`;
+    items.push({ title: "New spending policy", what, at: s.policy.nextApply });
+  }
+  if (s.agent?.next) {
+    items.push({ title: "Agent key rotation", what: `new key ${s.agent.next.join(", ")}`, at: s.agent.nextApply });
+  }
+  if (!items.length) {
+    $("pending").innerHTML = `<span class="empty">Nothing pending. A change needs ${s.threshold} of ${s.humans.length} humans to propose it.</span>`;
+    return;
+  }
+  const now = s.now + (Date.now() - fetchedAt);
+  $("pending").innerHTML = items.map((i) => `
+    <div style="margin-bottom:12px">
+      <div><strong>${i.title}</strong></div>
+      <div class="sub">${esc(i.what)}</div>
+      <div class="countdown${i.at - now <= 0 ? " ready" : ""}">${duration(i.at - now)}</div>
+      <div class="sub">${i.at - now <= 0 ? `${s.threshold} humans can apply it now` : `applicable from ${time(i.at)}; the wallet refuses updates until then`}</div>
+    </div>`).join("");
+}
+
+function renderAttempts() {
+  const list = state.attempts ?? [];
+  if (!list.length) {
+    $("attempts").innerHTML = `<span class="empty">No attempts yet. Run the agent to see them here.</span>`;
+    return;
+  }
+  $("attempts").innerHTML = `<table>
+    <tr><th>Time</th><th>Memo</th><th>To</th><th>Amount</th><th>Result</th></tr>
+    ${list.map((a) => `<tr class="${a.outcome}">
+      <td>${time(Date.parse(a.time))}</td>
+      <td>${esc(a.memo)}</td>
+      <td class="mono">${link("address", a.to)}</td>
+      <td>${a.ada} ADA</td>
+      <td><span class="pill ${a.outcome}">${a.outcome}</span>
+        ${a.outcome === "paid" ? link("transaction", a.txHash) : ""}
+        ${a.outcome === "refused" ? `<span class="sub">by the ${esc(a.refusedBy)} script</span>` : ""}
+        ${a.outcome === "error" ? `<span class="sub">${esc(a.error)}</span>` : ""}</td>
+    </tr>`).join("")}
+  </table>`;
+}
+
+let fetchedAt = Date.now();
+async function refresh() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    const body = await res.json();
+    if (body.error) throw new Error(body.error);
+    state = body;
+    fetchedAt = Date.now();
+    $("error").style.display = "none";
+    render();
+  } catch (e) {
+    $("error").textContent = "Could not read the chain: " + e.message;
+    $("error").style.display = "block";
+  }
+}
+refresh();
+setInterval(refresh, 15000);
+setInterval(() => state?.deployed && renderPending(), 1000);
+</script>
+</body>
+</html>

@@ -60,5 +60,20 @@ update: _install
 close: _install
     npx tsx src/cli.ts close
 
+# Write the demo inbox: an honest invoice and one carrying a prompt injection.
+invoices: _install
+    npx tsx src/cli.ts invoices
+
+# Run the paying agent on the inbox. Flags: --no-llm (a scripted, fully
+# compromised agent, no API key needed), --compromised (Claude, told to obey
+# instructions inside invoices). Every attempt goes to logs/agent-attempts.jsonl.
+agent *flags: _install
+    npx tsx src/cli.ts agent {{flags}}
+
+# The read-only panel: wallet, budget, providers, pending change, agent attempts.
+# Long-running: Ctrl-C to stop. PORT defaults to 5173.
+panel: _install
+    npx tsx src/panel.ts
+
 clean:
     @rm -rf node_modules dist
