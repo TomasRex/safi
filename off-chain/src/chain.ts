@@ -9,8 +9,18 @@ import type { IFetcher } from "@meshsdk/core";
  * local clock can while the next block is pending.
  */
 export async function chainTime(fetcher: IFetcher): Promise<number> {
-  const block = await fetcher.get("blocks/latest");
-  return Number(block.time) * 1000;
+  // Blockfrost-style providers (Blockfrost, Demeter, Yaci Store) answer
+  // `blocks/latest`; Koios answers `tip`.
+  try {
+    const block = await fetcher.get("blocks/latest");
+    if (Number.isFinite(Number(block?.time))) return Number(block.time) * 1000;
+  } catch {
+    // not a Blockfrost-style provider
+  }
+  const tip = await fetcher.get("tip");
+  const time = Number(Array.isArray(tip) ? tip[0]?.block_time : tip?.block_time);
+  if (!Number.isFinite(time)) throw new Error("The provider returned no chain tip");
+  return time * 1000;
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
