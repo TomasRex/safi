@@ -24,6 +24,10 @@ The panel only reads the chain. Copy `off-chain/.env.example` to
 `off-chain/.env.local` and set `PROVIDER=koios` (no key needed) or a
 `BLOCKFROST_PROJECT_ID`.
 
+## Team
+
+Team **SAFI**: [TomasRex](https://github.com/TomasRex).
+
 ## Architecture
 
 ```mermaid
