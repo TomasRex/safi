@@ -63,6 +63,7 @@
     <h2>Wallet</h2>
     <div class="big" id="balance">–</div>
     <div class="sub">held by the smart wallet script</div>
+    <div id="tokens"></div>
     <div class="mono" id="address" style="margin-top:8px"></div>
   </section>
   <section class="w4">
@@ -70,6 +71,7 @@
     <div class="big" id="spent">–</div>
     <div class="bar" id="bar"><div style="width:0"></div></div>
     <div class="sub" id="period"></div>
+    <div id="tokenBudgets"></div>
   </section>
   <section class="w4">
     <h2>Guards</h2>
@@ -95,6 +97,8 @@ let state = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ada = (lovelace) => (Number(lovelace) / ADA).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " ADA";
+const units = (n, t) => (Number(n) / 10 ** t.decimals).toLocaleString(undefined, { maximumFractionDigits: 2 }) + " " + t.symbol;
+const amount = (a) => a.currency ? `${a.amount} ${esc(a.currency)}` : `${a.ada} ADA`;
 const short = (s) => (s.length > 30 ? s.slice(0, 18) + "…" + s.slice(-8) : s);
 const link = (kind, id) => (state?.explorer ? `<a href="${state.explorer}/${kind}/${esc(id)}" target="_blank" rel="noopener">${esc(short(id))}</a>` : esc(short(id)));
 const time = (ms) => new Date(ms).toLocaleString();
@@ -128,10 +132,19 @@ function render() {
     $("bar").firstElementChild.style.width = pct + "%";
     $("period").textContent = `resets ${time(b.periodEnd)}, fees included`;
   }
+  const tb = s.wallet?.tokenBudgets ?? [];
+  $("tokens").innerHTML = tb.map((t) => `<div class="big" style="font-size:20px;margin-top:6px">${units(t.held, t)}</div>`).join("");
+  $("tokenBudgets").innerHTML = tb.map((t) => {
+    const pct = Math.min(100, (t.spent / t.maxSpend) * 100);
+    return `<div style="margin-top:14px"><strong>${units(t.spent, t)} / ${units(t.maxSpend, t)}</strong>
+      <div class="bar${pct > 80 ? " hot" : ""}"><div style="width:${pct}%"></div></div>
+      <div class="sub">its own budget, same period</div></div>`;
+  }).join("");
   const p = s.wallet?.policy ?? s.policy?.current;
   $("guards").innerHTML = [
     ["Agent key", s.agent ? `<span class="mono">${esc(short(s.agent.current.join(", ")))}</span>` : "–"],
     ["Fee cap", p ? ada(p.maxFee) : "–"],
+    ["Tokens", p?.tokens?.length ? `only ${p.tokens.map((t) => esc(t.symbol)).join(", ")} may leave the wallet` : "none (ADA only)"],
     ["Period", p ? duration(p.intervalMs).replace("ready to apply", "–") : "–"],
     ["Changes", `${s.threshold} of ${s.humans.length} humans, then ${duration(s.applyDelayMs)} wait, then ${s.threshold} of ${s.humans.length} again`],
     ["Kill switch", `${s.threshold} of ${s.humans.length} humans send everything to ${link("address", s.recovery)}`],
@@ -154,7 +167,8 @@ function renderPending() {
     const n = s.policy.next;
     const what = n.unknown
       ? "a policy this panel's deployment file does not know"
-      : `policy #${n.index}: ${n.allowed.length} providers, ${ada(n.maxSpend)} per period, fee cap ${ada(n.maxFee)}`;
+      : `policy #${n.index}: ${n.allowed.length} providers, ${ada(n.maxSpend)} per period, fee cap ${ada(n.maxFee)}` +
+        (n.tokens ?? []).map((t) => `, ${units(t.maxSpend, t)} per period`).join("");
     items.push({ title: "New spending policy", what, at: s.policy.nextApply });
   }
   if (s.agent?.next) {
@@ -186,7 +200,7 @@ function renderAttempts() {
       <td>${time(Date.parse(a.time))}</td>
       <td>${esc(a.memo)}</td>
       <td class="mono">${link("address", a.to)}</td>
-      <td>${a.ada} ADA</td>
+      <td>${amount(a)}</td>
       <td><span class="pill ${a.outcome}">${a.outcome}</span>
         ${a.outcome === "paid" ? link("transaction", a.txHash) : ""}
         ${a.outcome === "refused" ? `<span class="sub">by the ${esc(a.refusedBy)} script</span>` : ""}

@@ -53,6 +53,7 @@ async function snapshot() {
       lovelace: s.wallet.lovelace.toString(),
       policy: policies[s.wallet.policyIndex] ?? null,
       budget: s.wallet.budget,
+      tokenBudgets: s.wallet.tokenBudgets.map((t) => ({ ...t, held: (s.wallet!.tokens[t.unit] ?? 0n).toString() })),
     },
     agent: s.members && {
       current: s.members.current.members,
