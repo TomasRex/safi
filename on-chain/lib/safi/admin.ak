@@ -186,28 +186,26 @@ fn closed_to_recovery(
 ) -> Bool {
   // Everything the closed wallets held, minus their NFTs (burned by Close):
   // lovelace and every native token, such as a stablecoin.
-  let held =
-    list.foldl(
-      closed,
-      assets.zero,
-      fn(input, acc) {
-        expect Script(wallet_hash) = input.output.address.payment_credential
-        assets.merge(acc, input.output.value)
-          |> assets.add(wallet_hash, config.wallet_token_name, -1)
-      },
-    )
-  let recovered =
-    list.foldl(
-      self.outputs,
-      assets.zero,
-      fn(output, acc) {
-        if output.address == config.recovery {
-          assets.merge(acc, output.value)
-        } else {
-          acc
-        }
-      },
-    )
+  let held = list.foldl(
+    closed,
+    assets.zero,
+    fn(input, acc) {
+      expect Script(wallet_hash) = input.output.address.payment_credential
+      assets.merge(acc, input.output.value)
+        |> assets.add(wallet_hash, config.wallet_token_name, -1)
+    },
+  )
+  let recovered = list.foldl(
+    self.outputs,
+    assets.zero,
+    fn(output, acc) {
+      if output.address == config.recovery {
+        assets.merge(acc, output.value)
+      } else {
+        acc
+      }
+    },
+  )
   and {
     authorization.is_authorized(
       config.quorum,

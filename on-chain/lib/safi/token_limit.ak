@@ -55,25 +55,31 @@ pub fn validate_withdraw(
 ) -> Bool {
   expect Finite(lower) = self.validity_range.lower_bound.bound_type
   expect Finite(upper) = self.validity_range.upper_bound.bound_type
-  expect current: SpendingPeriodState =
-    withdrawal.own_withdrawal_data_in(self, wallet, wallet_token_name, own_hash)
-  expect next: SpendingPeriodState =
-    withdrawal.own_withdrawal_data(self, wallet, wallet_token_name, own_hash)
+  expect current: SpendingPeriodState = withdrawal.own_withdrawal_data_in(
+    self,
+    wallet,
+    wallet_token_name,
+    own_hash,
+  )
+  expect next: SpendingPeriodState = withdrawal.own_withdrawal_data(
+    self,
+    wallet,
+    wallet_token_name,
+    own_hash,
+  )
   if params_valid(limit) {
     let tx_spend = net_outflow(self, wallet, wallet_token_name, limit)
     let period = period_end(lower, limit.interval)
-    let same_period =
-      if self.validity_range.upper_bound.is_inclusive {
-        upper < period
-      } else {
-        upper <= period
-      }
-    let spent =
-      if current.period == period {
-        current.acc_spend + tx_spend
-      } else {
-        tx_spend
-      }
+    let same_period = if self.validity_range.upper_bound.is_inclusive {
+      upper < period
+    } else {
+      upper <= period
+    }
+    let spent = if current.period == period {
+      current.acc_spend + tx_spend
+    } else {
+      tx_spend
+    }
     and {
       same_period,
       period > 0,
@@ -100,12 +106,11 @@ fn net_outflow(
   wallet_token_name: AssetName,
   limit: TokenLimit,
 ) -> Int {
-  let input =
-    sum_at_credential(
-      list.map(self.inputs, fn(input) { input.output }),
-      wallet,
-      wallet_token_name,
-    )
+  let input = sum_at_credential(
+    list.map(self.inputs, fn(input) { input.output }),
+    wallet,
+    wallet_token_name,
+  )
   let output = sum_at_credential(self.outputs, wallet, wallet_token_name)
   assets.quantity_of(input, limit.policy, limit.asset_name) - assets.quantity_of(
     output,

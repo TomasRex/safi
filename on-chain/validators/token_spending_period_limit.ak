@@ -45,4 +45,3 @@ validator token_spending_period_limit(
     fail
   }
 }
-

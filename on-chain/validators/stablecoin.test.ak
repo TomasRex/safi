@@ -31,9 +31,11 @@ const other = "GOV"
 /// 500 tUSD per period (6 decimals).
 const tusd_budget = 500_000_000
 
-const token_limit_hash = #"7171717171717171717171717171717171717171717171717171717f"
+const token_limit_hash =
+  #"7171717171717171717171717171717171717171717171717171717f"
 
-const asset_list_hash = #"a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+const asset_list_hash =
+  #"a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
 
 const lovelace_limit_hash = fixtures.period_limit_hash
 
