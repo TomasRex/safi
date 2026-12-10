@@ -81,7 +81,7 @@ agent *flags: _install
 # The read-only panel: wallet, budget, providers, pending change, agent attempts.
 # Long-running: Ctrl-C to stop. PORT defaults to 5173.
 panel: _install
-    npx tsx src/panel.ts
+    npx tsx watch src/panel.ts
 
 clean:
     @rm -rf node_modules dist
