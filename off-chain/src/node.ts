@@ -71,7 +71,11 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): SafiEnv {
   } else if (e("DEMETER_API_KEY")) {
     provider = {
       kind: "blockfrost",
-      url: `https://${e("DEMETER_API_KEY")}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`,
+      // The port URL as cardano-init builds it; DEMETER_URL overrides it
+      // with the one Demeter's console shows, if they differ.
+      url:
+        e("DEMETER_URL") ||
+        `https://${e("DEMETER_API_KEY")}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`,
     };
   } else {
     throw new Error(
