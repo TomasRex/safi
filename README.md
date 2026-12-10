@@ -15,6 +15,8 @@ send everything to a recovery address fixed at deployment.
 - Specification: [`spec/safi.md`](spec/safi.md)
 - Threat model, attacks A1 to A27 and the tests for each:
   [`docs/threat-model.md`](docs/threat-model.md)
+- Security: guarantees, property tests, the red-team battery and known
+  limits: [`SECURITY.md`](SECURITY.md)
 - What got in the way while building it: [`FRICTION_LOG.md`](FRICTION_LOG.md)
 
 ```bash
@@ -208,10 +210,12 @@ just build    # blueprint first, then the off-chain library
 just test     # on-chain tests, then a throwaway devnet and the end-to-end tests
 ```
 
-`just test` runs the 84 Aiken tests (honest paths and every attack), then
+`just test` runs the 94 Aiken tests (honest paths, every attack, and 10
+property tests on 1,000 random inputs each), then
 starts a devnet and submits real transactions: a deployment, honest payments,
 the attacks the chain must refuse, a policy change through the waiting period,
-tUSD payments within and over their budget, the compromised agent, pausing
+tUSD payments within and over their budget, the compromised agent, a red team
+of six prompt injections, pausing
 and resuming the agent, and the kill switch. Each refusal is checked against
 the script that must refuse it.
 
