@@ -27,6 +27,28 @@ The panel only reads the chain. Copy `off-chain/.env.example` to
 `off-chain/.env.local` and set `PROVIDER=koios` (no key needed) or a
 `BLOCKFROST_PROJECT_ID`.
 
+### Try the attack
+
+The panel's "Try the attack" section lists prompt injections and the payment a
+compromised agent makes for each: a changed payout address, a look-alike
+address, someone posing as an owner, false urgency over the budget, a fee
+drain, and the same for tUSD, plus one honest payment for contrast. **Run**
+builds that payment from the live preprod wallet and has a Cardano node
+evaluate the wallet's scripts on it. The page shows which script refused it.
+Nothing is signed or submitted, so it needs no wallet and no key. A refused
+transaction never reaches the chain, so an explorer cannot show it; this can.
+
+To serve it publicly (no keys anywhere; the chain is read through Koios):
+
+```bash
+docker build -t safi-panel .
+docker run -p 8080:8080 safi-panel     # http://localhost:8080
+```
+
+`render.yaml` deploys the same image as a free Render web service. Public mode
+(`PANEL_PUBLIC=1`) hides the attempt log and the pause button, and limits each
+visitor to 12 trials a minute.
+
 ## Team
 
 Team **SAFI**: [TomasRex](https://github.com/TomasRex).
