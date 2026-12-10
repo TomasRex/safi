@@ -254,6 +254,62 @@ test a17_close_skimming_funds() fail {
   run_admin(close_tx([human_1, human_2], recovery(), held - 1))
 }
 
+/// A17: a wallet holding a stablecoin; the close sends the ADA to recovery
+/// and the tokens elsewhere.
+test a17_close_skimming_tokens() fail {
+  let tx = close_tx([human_1, human_2], recovery(), held)
+  let tusd = #"7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d"
+  expect [input] = tx.inputs
+  run_admin(
+    Transaction {
+      ..tx,
+      inputs: [
+        transaction.Input {
+          ..input,
+          output: transaction.Output {
+            ..input.output,
+            value: add(input.output.value, tusd, "tUSD", 1_000),
+          },
+        },
+      ],
+      outputs: [
+        pay(recovery(), held),
+        transaction.Output {
+          ..pay(fixtures.attacker(), 2_000_000),
+          value: from_lovelace(2_000_000) |> add(tusd, "tUSD", 1_000),
+        },
+      ],
+    },
+  )
+}
+
+/// The same close is accepted when the tokens go to recovery too.
+test close_with_tokens_to_recovery() {
+  let tx = close_tx([human_1, human_2], recovery(), held)
+  let tusd = #"7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d"
+  expect [input] = tx.inputs
+  run_admin(
+    Transaction {
+      ..tx,
+      inputs: [
+        transaction.Input {
+          ..input,
+          output: transaction.Output {
+            ..input.output,
+            value: add(input.output.value, tusd, "tUSD", 1_000),
+          },
+        },
+      ],
+      outputs: [
+        transaction.Output {
+          ..pay(recovery(), held),
+          value: from_lovelace(held) |> add(tusd, "tUSD", 1_000),
+        },
+      ],
+    },
+  )
+}
+
 // --------------------------------------------------------- everything else
 
 /// A9: the agent's own signature never satisfies the admin credential.

@@ -24,7 +24,7 @@ use aiken/collection/list
 use aiken/collection/pairs
 use aiken/crypto.{ScriptHash}
 use cardano/address.{Address, Credential, Script}
-use cardano/assets.{AssetName, PolicyId, has_nft, lovelace_of, quantity_of}
+use cardano/assets.{AssetName, PolicyId, has_nft, quantity_of}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use contracts_library/authorization
 use contracts_library/settings/utils.{get_settings_datum}
@@ -184,28 +184,42 @@ fn closed_to_recovery(
   closed: List<Input>,
   self: Transaction,
 ) -> Bool {
-  let held = list.foldl(
-    closed,
-    0,
-    fn(input, acc) { acc + lovelace_of(input.output.value) },
-  )
-  let recovered = list.foldl(
-    self.outputs,
-    0,
-    fn(output, acc) {
-      if output.address == config.recovery {
-        acc + lovelace_of(output.value)
-      } else {
-        acc
-      }
-    },
-  )
+  // Everything the closed wallets held, minus their NFTs (burned by Close):
+  // lovelace and every native token, such as a stablecoin.
+  let held =
+    list.foldl(
+      closed,
+      assets.zero,
+      fn(input, acc) {
+        expect Script(wallet_hash) = input.output.address.payment_credential
+        assets.merge(acc, input.output.value)
+          |> assets.add(wallet_hash, config.wallet_token_name, -1)
+      },
+    )
+  let recovered =
+    list.foldl(
+      self.outputs,
+      assets.zero,
+      fn(output, acc) {
+        if output.address == config.recovery {
+          assets.merge(acc, output.value)
+        } else {
+          acc
+        }
+      },
+    )
   and {
     authorization.is_authorized(
       config.quorum,
       self.extra_signatories,
       self.withdrawals,
     ),
-    recovered >= held,
+    list.all(
+      assets.flatten(held),
+      fn(asset) {
+        let (policy, name, quantity) = asset
+        quantity_of(recovered, policy, name) >= quantity
+      },
+    ),
   }
 }
