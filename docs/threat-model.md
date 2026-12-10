@@ -33,6 +33,11 @@ whose rejection is checked against the script that must refuse it.
 | A22 | Move a token the policy does not list, such as another token the wallet holds | `asset_allow_list` | `a22_*` |
 | A23 | Rewrite a budget's stored state (say, a huge negative spend) in a permissions update | smart wallet `UpdatePermissions` (kept spenders keep their `Data`; added ones are published, which checks an empty state) | `registration_needs_an_empty_state` |
 
+| A24 | Pay while paused, before the resume time, without showing the pause switch, or with a look-alike switch | `pause_guard` (reads the switch by its NFT) | `a24_*`, e2e |
+| A25 | The agent resumes itself, or "pauses" to an unpaused state | `pause` (resume needs the human quorum; pause can only set paused) | `a25_*`, e2e |
+| A26 | One human resumes, or the quorum resumes with no wait or straight to unpaused | `pause` | `a26_*` |
+| A27 | Someone outside the humans pauses, or the switch's NFT leaves its address | `pause` | `a27_*` |
+
 A stablecoin payment also pays some ADA (every output carries a minimum), and
 that ADA still counts against the lovelace budget.
 
@@ -45,5 +50,8 @@ that ADA still counts against the lovelace budget.
   period gives the third human time to close the wallet before a malicious
   change applies.
 - **Denial of service.** A compromised agent can stop paying. Funds stay safe.
+  One stolen human key can also keep the agent paused (pausing again cancels
+  a resume); that stops payments but moves no funds, and the quorum can still
+  close the wallet.
 - **The libraries.** contracts-library is pre-release and not audited; SAFI
   pins v0.2.0 on both sides.

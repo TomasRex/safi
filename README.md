@@ -7,12 +7,13 @@ budget. A prompt injection, a malicious invoice or a stolen agent
 server can make the agent *try* anything; the wallet's scripts refuse it.
 
 Changing the limits, or the agent's key, takes two of three humans to propose,
-a public waiting period, and two of three humans to apply. The same quorum can
-close the wallet at any time and send everything to a recovery address fixed at
-deployment.
+a public waiting period, and two of three humans to apply. Any single human
+can pause the agent at once, from the panel or the CLI; resuming takes two of
+three humans and a wait. The same quorum can close the wallet at any time and
+send everything to a recovery address fixed at deployment.
 
 - Specification: [`spec/safi.md`](spec/safi.md)
-- Threat model, attacks A1 to A23 and the tests for each:
+- Threat model, attacks A1 to A27 and the tests for each:
   [`docs/threat-model.md`](docs/threat-model.md)
 - What got in the way while building it: [`FRICTION_LOG.md`](FRICTION_LOG.md)
 
@@ -139,6 +140,10 @@ Written for SAFI:
   such as a stablecoin. contracts-library limits lovelace per period but has
   no such limit for tokens.
 - `off-chain/src/tusd.ts`: tUSD, the test stablecoin used on preprod.
+- `on-chain/validators/pause.ak`, `pause_guard.ak` and `on-chain/lib/safi/pause.ak`:
+  the pause switch. One human pauses the agent; the quorum resumes it after a
+  wait. `pause_guard` reuses the library's withdraw-0 `reference_publish` and
+  `reference_withdraw` guards.
 - `off-chain/src/`: the SDK (`safi.ts`, `scripts.ts`, `datums.ts`), the CLI,
   the paying agent (`agent.ts`) and the panel (`panel.ts`, `panel/index.html`).
 - The attack tests in `on-chain/validators/*.test.ak` and the end-to-end tests
@@ -184,12 +189,12 @@ just build    # blueprint first, then the off-chain library
 just test     # on-chain tests, then a throwaway devnet and the end-to-end tests
 ```
 
-`just test` runs the 64 Aiken tests (honest paths and every attack), then
+`just test` runs the 84 Aiken tests (honest paths and every attack), then
 starts a devnet and submits real transactions: a deployment, honest payments,
 the attacks the chain must refuse, a policy change through the waiting period,
-tUSD payments within and over their budget, the compromised agent, and the
-kill switch. Each refusal is checked against the
-script that must refuse it.
+tUSD payments within and over their budget, the compromised agent, pausing
+and resuming the agent, and the kill switch. Each refusal is checked against
+the script that must refuse it.
 
 ## Running it on preprod
 
@@ -225,6 +230,21 @@ just -f off-chain/Justfile apply                     # 2 humans, after the wait
 just -f off-chain/Justfile update                    # rewrite the wallet to it
 just -f off-chain/Justfile close                     # kill switch
 ```
+
+### Pausing the agent
+
+```bash
+just -f off-chain/Justfile pause launch                 # once: mint the switch
+just -f off-chain/Justfile pause policy pause.json      # current policy + pause_guard
+just -f off-chain/Justfile propose pause.json           # then wait, apply, update
+just -f off-chain/Justfile pause HUMAN_3                # one human, effective at once
+just -f off-chain/Justfile resume                       # 2 humans; payments restart after the wait
+```
+
+The panel shows the agent as ACTIVE or PAUSED, and has a "Pause agent" button
+when the mnemonic of `PANEL_PAUSER` (default `HUMAN_1`) is in
+`off-chain/.env.local`. The button works only from the machine running the
+panel.
 
 ### Stablecoins (tUSD)
 

@@ -45,6 +45,20 @@ Written for SAFI (`on-chain/validators/`):
 | `safi_admin` | policy Settings policy and token name, wallet token name, `quorum`, `recovery` | Withdraw-0 admin of the smart wallet. See below. |
 | `token_spending_period_limit` | wallet, wallet token name, token `policy` and `asset_name`, `interval`, `max_spend` | Withdraw-0 spender: at most `max_spend` units of one token leave the wallet per period. Same rule and state as `lovelace_spending_period_limit` (whose types and helpers it reuses), counting the token instead of lovelace. Registration requires an empty state. One per token. |
 
+### Pause switch
+
+A softer kill switch than `Close`: it stops the agent and keeps the wallet.
+
+| Script | Parameters | Rule |
+|---|---|---|
+| `pause` | `seed`, `humans`, `quorum`, `delay` | Mint: one-shot NFT `pause`, at the script's own address, state `{ paused: False, resume_at: None }`. Spend `Pause`: one of `humans` signs; the new state is `{ paused: True, resume_at: None }`. Spend `Resume`: the state was paused, `quorum` authorizes, and the new state is `{ paused: True, resume_at: Some(t) }` with `t >= upper bound + delay`. The NFT never leaves the address. |
+| `pause_guard` | wallet, wallet token name, `pause_policy` | Withdraw-0 spender, stateless: the transaction shows exactly one reference input holding the `pause` NFT, and at its lower bound the agent is active (not paused, or `resume_at` reached). |
+
+One human pauses at once; resuming takes the quorum and a public wait
+(`delay` is the deployment's `apply_delay`), and any human can pause again
+during it. A wallet obeys the switch once its policy includes `pause_guard`,
+which is added like any policy change.
+
 ### Stablecoins
 
 A policy may list tokens, each with its own budget per period. The wallet then
@@ -87,6 +101,8 @@ part of its script hash, so the key lists pin the whole policy.
 | Apply | 2 of 3 humans | Settings apply after `next_apply`. |
 | Update | anyone | Wallet `UpdatePermissions` to the applied policy (deregisters removed spenders, registers new ones). |
 | Close | 2 of 3 humans | Wallet `Close`, NFT burned, everything to recovery. |
+| Pause | 1 human | `pause` spend `Pause`. Every later payment fails `pause_guard`. |
+| Resume | 2 of 3 humans | `pause` spend `Resume`; payments restart after the wait. |
 
 Applying a change takes the quorum too (the default chosen for the open
 question in the plan), so a single stolen human key can neither propose nor
@@ -102,6 +118,8 @@ apply.
 4. No wallet update is accepted while a policy change is pending.
 5. The agent key changes only the same way, through the members Settings.
 6. Two humans can always close the wallet; its funds go only to recovery.
+7. Any one human can pause the agent at once; only the quorum, after a wait,
+   can resume it.
 
 The attacks each invariant answers are in
 [`docs/threat-model.md`](../docs/threat-model.md).
