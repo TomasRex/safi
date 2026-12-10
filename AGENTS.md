@@ -74,12 +74,14 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 ## The protocol: SAFI Agent Firewall
 
 The project implements SAFI (see `spec/safi.md` and `docs/threat-model.md`):
-a contracts-library smart wallet that an AI agent pays from, limited by three
-delegated scripts (recipient allow list, spending period limit, fee cap), with
+a contracts-library smart wallet that an AI agent pays from, limited by
+delegated scripts (recipient allow list, spending period limit, fee cap, and
+for stablecoins an asset allow list and a per-token budget), with
 two Settings instances (the agent key and the approved policy) governed by a
 2-of-3 human quorum. SAFI's own validators are `safi_admin` (the wallet's
-admin) and `human_quorum`; both are in the blueprint. The wallet, Settings and
-the delegated scripts are **not** in `blueprint/plutus.json`: they ship
+admin), `human_quorum` and `token_spending_period_limit`; all are in the
+blueprint. The wallet, Settings and
+the library's delegated scripts are **not** in `blueprint/plutus.json`: they ship
 precompiled in `@contracts-library/meshjs`, and the Aiken side uses
 `input-output-hk/contracts-library-aiken`. The library is pre-release and not
 audited; keep both versions pinned (v0.2.0) and bump them together.

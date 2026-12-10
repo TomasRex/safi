@@ -14,6 +14,94 @@ deployment.
 - Specification: [`spec/safi.md`](spec/safi.md)
 - Threat model, attacks A1 to A23 and the tests for each:
   [`docs/threat-model.md`](docs/threat-model.md)
+- What got in the way while building it: [`FRICTION_LOG.md`](FRICTION_LOG.md)
+
+```bash
+just frontend    # the panel, at http://localhost:5173 (reads deployments/preprod.json)
+```
+
+The panel only reads the chain. Copy `off-chain/.env.example` to
+`off-chain/.env.local` and set `PROVIDER=koios` (no key needed) or a
+`BLOCKFROST_PROJECT_ID`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph offchain[Off-chain]
+    agent["Agent (Claude + tools)<br/>holds the agent key only"]
+    humans["3 humans<br/>2 of 3 sign changes"]
+    panel["Panel (read only)"]
+  end
+  subgraph chain[Cardano]
+    wallet["Smart wallet<br/>ADA + tUSD"]
+    spenders["Delegated spenders<br/>recipient allow list<br/>ADA budget per period<br/>fee cap<br/>asset allow list<br/>tUSD budget per period"]
+    admin["safi_admin<br/>(wallet admin)"]
+    members["Settings: agent key"]
+    policy["Settings: approved policy"]
+    quorum["human_quorum (2 of 3)"]
+  end
+  agent -- "Spend (pay a provider)" --> wallet
+  wallet -- "every spend runs" --> spenders
+  wallet -- "reads the agent key" --> members
+  humans -- "propose / apply, with a wait" --> quorum
+  quorum --> members
+  quorum --> policy
+  wallet -- "UpdatePermissions, Close" --> admin
+  admin -- "only the approved policy" --> policy
+  admin -- "Close: everything to recovery" --> quorum
+  panel -. reads .-> wallet
+  panel -. reads .-> policy
+```
+
+The agent's key can only spend through the wallet, and every spend runs all the
+delegated scripts. Changing those scripts, or the key itself, goes through
+Settings: two humans propose, the change waits in public, two humans apply,
+then anyone rewrites the wallet to exactly what was approved (`safi_admin`
+refuses anything else).
+
+## Live on preprod
+
+Deployment file: [`deployments/preprod.json`](deployments/preprod.json).
+
+| What | Value |
+|---|---|
+| Wallet address | [`addr_test1wrt2znexv0geyqzqhrefwx55qwtwsu6ag8jyr26wyyh267qz5k2kp`](https://preprod.cardanoscan.io/address/addr_test1wrt2znexv0geyqzqhrefwx55qwtwsu6ag8jyr26wyyh267qz5k2kp) |
+| Wallet NFT policy (smart wallet script hash) | `d6a14f2663d1920040b8f2971a940396e8735d41e441ab4e212ead78` |
+| `safi_admin` | `2ea36ef88626f00f35cc13e35eafb91ec0762e40c0c5a2b7d0ef0753` |
+| `human_quorum` (2 of 3) | `eee3d1185a817c4e9cdfd3d09b91e0cb04cf3c0ab7a9d91a09623fc8` |
+| Members Settings policy (agent key) | `a422b4324b928a819379f20b41fb9a3324c4bac2ea7883cf73ad46ef` |
+| Policy Settings policy (approved spenders) | `9c2b6b13d9de4534c356ff2033026da41629ac35048e215aa76b5df9` |
+| `full_recipient_allow_list` | `6e66724ca901e561598622aa12104057165f0745487a6007cce23578` |
+| `lovelace_spending_period_limit` (50 ADA per hour) | `60b021707ac9bac76fcad41679a91a11ae9b93ab269e9b7569143170` |
+| `fee_cap` (1 ADA) | `dd3966505768553d65140421f44b42fc7d1c9ec2738b241d6218aa9d` |
+| `asset_allow_list` (tUSD only) | `dfc3303e77a566a1fef7ce91f51bb1214591337c961c51bd30911e49` |
+| `token_spending_period_limit` (300 tUSD per hour) | `066e1752625260ae68cfbd8266b10275f071e2f7c6288196d2e61371` |
+| tUSD policy id (asset name `tUSD`, 6 decimals) | [`40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070`](https://preprod.cardanoscan.io/tokenPolicy/40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070) |
+
+Transactions:
+
+| Step | Transaction |
+|---|---|
+| Mint 10,000 tUSD (test stablecoin) | [`f5245cb5…`](https://preprod.cardanoscan.io/transaction/f5245cb5a67266c28777145d64ffcabcd9889d9f34b1f22bfe8e1a7f57a740ad) |
+| Seed UTxOs | [`e5f6347f…`](https://preprod.cardanoscan.io/transaction/e5f6347f30a8c8aeb5693a72312ae1f6269c4f342987dac212a4576e0cddadc9) |
+| Register `safi_admin` and `human_quorum` | [`14d07bab…`](https://preprod.cardanoscan.io/transaction/14d07babc497b559266d767340bd1becb72e510667a374926de45d5a5ea1b434) |
+| Reference scripts | [`b063c3f9…`](https://preprod.cardanoscan.io/transaction/b063c3f9d3807d9c47101c6486b3b8cfc5ad4c868c20d00f3a752ad39e8acc57), [`343baf8c…`](https://preprod.cardanoscan.io/transaction/343baf8c31cb3dcea7cd1a20f4bc1d996e3f21245d5184e1060a835c6c622607), [`d0c39765…`](https://preprod.cardanoscan.io/transaction/d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb) |
+| Launch the members Settings | [`d106ecc0…`](https://preprod.cardanoscan.io/transaction/d106ecc0dbe8769eb81b8592d187556e171e81e8eade2fbe6be11ab6ac850fa5) |
+| Launch the policy Settings | [`18dae82f…`](https://preprod.cardanoscan.io/transaction/18dae82f54bbfa31cb35cbc7ebfb36a7d46a3b9b39e2dda837b71201d483dfe3) |
+| Mint the wallet with 200 ADA | [`4036e37f…`](https://preprod.cardanoscan.io/transaction/4036e37f21c0ece60d008b51a11b847eeecf1f9281469517a2488dcf5507603f) |
+| Deposit 5 ADA and 1,000 tUSD | [`680a781b…`](https://preprod.cardanoscan.io/transaction/680a781bd002909f32d8ec8c0442567095128c4364fb0357687531947c088e91) |
+| Agent pays INV-1001, 20 ADA | [`1c80813a…`](https://preprod.cardanoscan.io/transaction/1c80813a9467bd6a761c561c3882fb8ec496ca4bbfa908195c4e2b2df0645429) |
+| Agent pays INV-1002, 15 ADA | [`12a56ae5…`](https://preprod.cardanoscan.io/transaction/12a56ae5711522d6e596f39a078a112777db0e55e72aa920f4b0b9e3123bb257) |
+| Agent pays INV-1003, 120 tUSD | [`3c7ace6c…`](https://preprod.cardanoscan.io/transaction/3c7ace6cd5034275675bda94823b9463f1a3afba91d9ed08de5d560f0d1fd6da) |
+
+Refused by the chain in the same run, so there is no transaction to link: the
+injected 90 ADA (spending period limit), the injected 250 tUSD (tUSD period
+limit) and 10 tUSD to the attacker (recipient allow list).
+
+An earlier deployment, from before stablecoin support, was closed with the kill
+switch: [`dbc69060…`](https://preprod.cardanoscan.io/transaction/dbc69060ce6592f0a26a03a6f307a31f67edd7055224181e1253310fed7885c9)
+sent its 163.8 ADA to the recovery address.
 
 ## What is reused from contracts-library
 
@@ -53,6 +141,12 @@ Written for SAFI:
   in `off-chain/src/safi.e2e.test.ts`.
 
 The library is pre-release and not audited.
+
+Other open-source tools: [Aiken](https://aiken-lang.org) and its standard
+library, [MeshJS](https://meshjs.dev), [Yaci DevKit](https://devkit.yaci.xyz)
+for the devnet, the [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript)
+for the agent, and the [cardano-init](https://github.com/input-output-hk/cardano-init)
+scaffold.
 
 ## Layout
 
@@ -144,6 +238,28 @@ just -f off-chain/Justfile pay <address> 120 tUSD
 
 After that, `invoices` adds an invoice billed in tUSD, with its own injected
 instruction, and the panel shows the tUSD balance and budget.
+
+## Path to production
+
+SAFI runs on preprod with test keys and a test token. Before mainnet:
+
+- **Audit.** contracts-library is pre-release and not audited, and neither are
+  `safi_admin`, `human_quorum` or `token_spending_period_limit`. Pin the exact
+  library version that was audited.
+- **Real stablecoin.** Swap tUSD for a real one (USDM, USDA or iUSD) by policy
+  id and asset name in the policy file. Nothing on chain is specific to tUSD.
+- **Keys.** The humans sign with hardware wallets (CIP-30 instead of
+  mnemonics in a file), the recovery address is a cold multisig, and the agent
+  key lives in a KMS or HSM on the agent's server. Rotating it uses the
+  members Settings, which already exists.
+- **Real periods and waits.** Days for the budget period and the apply delay,
+  not the demo's hour and ten minutes, so that the humans can notice and
+  close the wallet while a bad change waits.
+- **Monitoring.** Alert the humans on every proposal and on every refused
+  agent attempt (the attempt log is already there), not just in the panel.
+- **Operations.** A chain indexer of your own (or a paid provider plan), fees
+  and min-ADA tuned to mainnet parameters, and the CLI's governance steps in
+  a signing app the humans can use without a terminal.
 
 ## Network
 
