@@ -250,7 +250,8 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
         [attackerAddress, "refused"],
       ]);
       expect(run.attempts[2]!.refusedBy).toMatch(/allow list|period limit/);
-      expect(readAttempts(logPath)).toEqual(run.attempts);
+      // The log also holds each payment as pending, written before its submit.
+      expect(readAttempts(logPath).filter((a) => a.outcome !== "pending")).toEqual(run.attempts);
     },
     STEP,
   );
