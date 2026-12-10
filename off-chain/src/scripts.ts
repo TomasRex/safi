@@ -2,8 +2,10 @@ import {
   applyParamsToScript,
   type Data,
   mConStr0,
+  mOutputReference,
   type PlutusScript,
   resolveScriptHash,
+  serializePlutusScript,
   stringToHex,
 } from "@meshsdk/core";
 import {
@@ -36,6 +38,8 @@ import { findValidator, requireBlueprint } from "./blueprint.js";
 //                               lovelace_spending_period_limit, fee_cap,
 //                               and, with tokens, asset_allow_list
 //   token budgets (new)         token_spending_period_limit, one per token
+//   pause switch (new)          pause (one human pauses, the quorum resumes)
+//                               and its spender, pause_guard
 
 /** An output reference, as JSON. */
 export type TxIn = { txHash: string; outputIndex: number };
@@ -59,6 +63,11 @@ export type PolicyConfig = {
    * Without, the policy is the three lovelace scripts alone.
    */
   tokens?: TokenLimit[];
+  /**
+   * Add `pause_guard`: every payment must show the pause switch (see
+   * `SafiDeployment.pause`) and is refused while it is paused.
+   */
+  pauseGuard?: boolean;
 };
 
 /** A token the agent may pay, and how much of it per period. */
@@ -89,6 +98,8 @@ export type SafiDeployment = {
   applyDelayMs: number;
   /** One-shot seeds of the two Settings instances and the wallet. */
   seeds: { members: TxIn; policy: TxIn; wallet: TxIn };
+  /** The pause switch, once launched: the seed its one-shot NFT consumed. */
+  pause?: { seed: TxIn };
   /**
    * Every policy proposed so far, oldest first. The chain stores only script
    * hashes; this list lets tools tell which policy is current or pending and
@@ -153,9 +164,11 @@ export type PolicyScripts = {
   feeCap: PlutusScript;
   /** Only with tokens: which tokens may leave the wallet. */
   assetList: PlutusScript | null;
+  /** Only with `pauseGuard`: the pause switch check. */
+  pauseGuard: PlutusScript | null;
   /** One budget per token, in `PolicyConfig.tokens` order. */
   tokenLimits: PlutusScript[];
-  /** [allowList, periodLimit, feeCap, assetList?, ...tokenLimits] */
+  /** [allowList, periodLimit, feeCap, assetList?, ...tokenLimits, pauseGuard?] */
   all: PlutusScript[];
   /** Their hashes, in the same order: the `PolicyApproval.spenders`. */
   hashes: string[];
@@ -191,7 +204,7 @@ export function tokenSpendingPeriodLimitScript(p: {
   );
 }
 
-export function policyScripts(walletHash: string, policy: PolicyConfig): PolicyScripts {
+export function policyScripts(walletHash: string, policy: PolicyConfig, pausePolicy?: string): PolicyScripts {
   const wallet: Credential = { kind: "script", hash: walletHash };
   const base = { wallet, walletTokenName: WALLET_TOKEN_NAME };
   const allowList = fullRecipientAllowListScript({ ...base, allowed: policy.allowed });
@@ -208,7 +221,16 @@ export function policyScripts(walletHash: string, policy: PolicyConfig): PolicyS
   const tokenLimits = tokens.map((token) =>
     tokenSpendingPeriodLimitScript({ wallet, token, intervalMs: policy.intervalMs }),
   );
-  const all = [allowList, periodLimit, feeCap, ...(assetList ? [assetList] : []), ...tokenLimits];
+  if (policy.pauseGuard && !pausePolicy) throw new Error("This policy needs the pause switch: launch it first");
+  const pauseGuard = policy.pauseGuard ? pauseGuardScript({ wallet, pausePolicy: pausePolicy! }) : null;
+  const all = [
+    allowList,
+    periodLimit,
+    feeCap,
+    ...(assetList ? [assetList] : []),
+    ...tokenLimits,
+    ...(pauseGuard ? [pauseGuard] : []),
+  ];
   const hashes = all.map(scriptHash);
   const limitHashes = tokenLimits.map(scriptHash);
   return {
@@ -217,6 +239,7 @@ export function policyScripts(walletHash: string, policy: PolicyConfig): PolicyS
     feeCap,
     assetList,
     tokenLimits,
+    pauseGuard,
     all,
     hashes,
     stateful: [hashes[1]!, ...limitHashes],
@@ -261,7 +284,31 @@ export type SafiScripts = {
   members: SettingsInstance;
   policy: SettingsInstance;
   wallet: { script: PlutusScript; hash: string; address: string; tokenName: string; unit: string };
+  /** The pause switch, when the deployment has one. */
+  pause: { script: PlutusScript; policyId: string; address: string; unit: string } | null;
 };
+
+export const PAUSE_TOKEN_NAME = stringToHex("pause");
+
+/** `pause(seed, humans, quorum, delay)`: the pause switch (mint + spend). */
+export function pauseScript(p: { seed: TxIn; humans: string[]; quorum: Credential; delayMs: number }): PlutusScript {
+  const code = findValidator(requireBlueprint(), "pause.pause.spend");
+  return plutusV3(
+    applyParamsToScript(
+      code,
+      [mOutputReference(p.seed.txHash, p.seed.outputIndex), p.humans, credentialToData(p.quorum), p.delayMs] as Data[],
+      "Mesh",
+    ),
+  );
+}
+
+/** `pause_guard(wallet, wallet_token_name, pause_policy)`: a delegated spender. */
+export function pauseGuardScript(p: { wallet: Credential; pausePolicy: string }): PlutusScript {
+  const code = findValidator(requireBlueprint(), "pause_guard.pause_guard.withdraw");
+  return plutusV3(
+    applyParamsToScript(code, [credentialToData(p.wallet), WALLET_TOKEN_NAME, p.pausePolicy] as Data[], "Mesh"),
+  );
+}
 
 export function safiScripts(d: SafiDeployment): SafiScripts {
   if (d.applyDelayMs <= 0) {
@@ -294,6 +341,18 @@ export function safiScripts(d: SafiDeployment): SafiScripts {
   });
   const walletHash = scriptHash(walletScript);
 
+  let pause: SafiScripts["pause"] = null;
+  if (d.pause) {
+    const script = pauseScript({ seed: d.pause.seed, humans: d.humans, quorum, delayMs: d.applyDelayMs });
+    const policyId = scriptHash(script);
+    pause = {
+      script,
+      policyId,
+      address: serializePlutusScript(script, undefined, networkId).address,
+      unit: policyId + PAUSE_TOKEN_NAME,
+    };
+  }
+
   return {
     networkId,
     quorum: { script: quorumScript, hash: quorumHash, credential: quorum },
@@ -307,5 +366,6 @@ export function safiScripts(d: SafiDeployment): SafiScripts {
       tokenName: WALLET_TOKEN_NAME,
       unit: walletHash + WALLET_TOKEN_NAME,
     },
+    pause,
   };
 }

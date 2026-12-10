@@ -276,6 +276,17 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
   let applyAfter = 0;
 
   it(
+    "launches the pause switch, unpaused",
+    async () => {
+      const built = await safi.launchPauseTx(humans[0]!);
+      await submit(built, [humans[0]!]);
+      const state = await safi.state();
+      expect(state.pause).toMatchObject({ paused: false, active: true });
+    },
+    STEP,
+  );
+
+  it(
     "two humans propose adding a provider; the change waits",
     async () => {
       const proposed = await safi.proposePolicyTx({
@@ -284,6 +295,7 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
         policy: {
           ...policy([providers[0]!, providers[1]!, providers[2]!]),
           tokens: [tusdLimit(keys.humans[0]!, 300)],
+          pauseGuard: true,
         },
       });
       await submit(proposed.built, humans.slice(0, 2));
@@ -367,6 +379,40 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
         safi.payTx({ agent, agentKeyHash: keys.agent, to: attacker, lovelace: 2n * ADA, tokens: tusdOut(10n) }),
         { script: scripts.hashes[0]!, withdrawals: scripts.hashes },
       );
+    },
+    STEP,
+  );
+
+  it(
+    "pause: one human stops the agent at once; A24, A25; the quorum resumes after the wait",
+    async () => {
+      const index = (await safi.state()).wallet!.policyIndex;
+      const scripts = safi.policyScripts(index);
+      const guard = scripts.hashes[scripts.hashes.length - 1]!;
+      const pay = () => safi.payTx({ agent, agentKeyHash: keys.agent, to: providers[2]!, lovelace: 1n * ADA });
+
+      // One human, no quorum.
+      await submit(await safi.pauseTx({ payer: humans[1]!, signer: keys.humans[1]! }), [humans[1]!]);
+      expect((await safi.state()).pause).toMatchObject({ paused: true, active: false });
+
+      // A24: the agent pays while paused.
+      await rejected(pay(), { script: guard, withdrawals: scripts.hashes });
+      // A25: the agent resumes itself (it cannot satisfy the human quorum).
+      await rejected(
+        safi.resumeTx({ payer: agent, signers: [keys.agent] }).then((r) => r.built),
+        { script: safi.scripts.quorum.hash },
+      );
+
+      const { built, resumeAt } = await safi.resumeTx({ payer: humans[0]!, signers: keys.humans.slice(0, 2) });
+      await submit(built, humans.slice(0, 2));
+      // Still paused until the wait is over.
+      await rejected(pay(), { script: guard, withdrawals: scripts.hashes });
+
+      await waitUntil(provider, resumeAt);
+      expect((await safi.state()).pause?.active).toBe(true);
+      const before = await lovelaceAt(providers[2]!);
+      await submit(await pay(), [agent]);
+      expect(await lovelaceAt(providers[2]!)).toBe(before + 1n * ADA);
     },
     STEP,
   );

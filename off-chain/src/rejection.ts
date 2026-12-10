@@ -10,7 +10,6 @@ export const SPENDER_NAMES = [
   "recipient allow list",
   "spending period limit",
   "fee cap",
-  "asset allow list",
 ] as const;
 
 /**

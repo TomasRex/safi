@@ -148,7 +148,9 @@ export class PaymentDesk {
     if (index >= 0) {
       tokens = this.safi.deployment.policies[index]!.tokens ?? [];
       const scripts = this.safi.policyScripts(index);
-      scripts.hashes.forEach((h, i) => (names[h] = SPENDER_NAMES[i] ?? h));
+      scripts.hashes.slice(0, 3).forEach((h, i) => (names[h] = SPENDER_NAMES[i]!));
+      if (scripts.assetList) names[scripts.hashes[3]!] = "asset allow list";
+      if (scripts.pauseGuard) names[scripts.hashes[scripts.hashes.length - 1]!] = "pause switch";
       for (const t of tokens) names[scripts.tokenLimitHash[t.policyId + t.assetName]!] = `${t.symbol} period limit`;
     }
     try {

@@ -4,6 +4,8 @@ import {
   certificate,
   guard,
   mConStr0,
+  mConStr1,
+  type Data,
   mint,
   type PlutusScript,
   resolveScriptHash,
@@ -20,6 +22,7 @@ import {
   referenceInput,
   TxBuilder,
   type TxWallet,
+  YaciProvider,
   type UTxO,
 } from "@meshsdk/core";
 import {
@@ -47,13 +50,17 @@ import {
   type Approval,
   decodeApproval,
   decodeMembers,
+  decodePauseState,
   decodePeriodState,
+  pauseActive,
+  type PauseState,
   decodeSettingsDatum,
   type DecodedSettings,
   decodeWalletDatum,
   type MembersConfig,
 } from "./datums.js";
 import {
+  PAUSE_TOKEN_NAME,
   type TokenLimit,
   type PolicyConfig,
   policyApprovalData,
@@ -91,7 +98,7 @@ export const PROPOSE_TTL_MS = 180_000;
 export const DEFAULT_SPEND_FEE = 600_000n;
 
 /** Added to the fee per delegated script beyond the three lovelace ones. */
-export const EXTRA_SCRIPT_FEE = 150_000n;
+export const EXTRA_SCRIPT_FEE = 100_000n;
 
 /** Lovelace locked with each Settings NFT (its datum needs more than the default). */
 export const SETTINGS_MIN_LOVELACE = 3_000_000n;
@@ -129,6 +136,8 @@ export type SafiState = {
     tokenBudgets: (TokenLimit & { unit: string; spent: number; periodEnd: number })[];
   } | null;
   members: DecodedSettings<MembersConfig> | null;
+  /** The pause switch, when launched; `active` says whether the agent may pay now. */
+  pause: (PauseState & { active: boolean }) | null;
   policy: (DecodedSettings<Approval> & {
     currentIndex: number;
     nextIndex: number;
@@ -158,9 +167,13 @@ const sameIn = (a: TxIn, b: { txHash: string; outputIndex: number }) =>
 const signerGuards = (keyHashes: string[]) =>
   keyHashes.map((keyHash) => guard.pubKey({ keyHash }));
 
+/** `PauseState { paused, resume_at }` as Plutus data. */
+const pauseStateData = (paused: boolean, resumeAt: number | null): Data =>
+  mConStr0([paused ? mConStr1([]) : mConStr0([]), resumeAt === null ? mConStr1([]) : mConStr0([resumeAt])]);
+
 export class Safi {
   readonly deployment: SafiDeployment;
-  readonly scripts: SafiScripts;
+  scripts: SafiScripts;
   readonly provider: SafiProvider;
   readonly builder: TxBuilder;
 
@@ -258,7 +271,7 @@ export class Safi {
   policyScripts(index: number): PolicyScripts {
     const policy = this.deployment.policies[index];
     if (!policy) throw new Error(`No policy #${index} in the deployment`);
-    return policyScripts(this.scripts.wallet.hash, policy);
+    return policyScripts(this.scripts.wallet.hash, policy, this.scripts.pause?.policyId);
   }
 
   /** Index of the known policy whose script hashes are `hashes`, or -1. */
@@ -274,6 +287,13 @@ export class Safi {
     return inlineOnly(utxos.find((u) => hasUnit(u, this.scripts.wallet.unit)));
   }
 
+  async pauseUtxo(): Promise<UTxO | undefined> {
+    const pause = this.scripts.pause;
+    if (!pause) return undefined;
+    const utxos = await this.provider.fetchAddressUTxOs(pause.address);
+    return inlineOnly(utxos.find((u) => hasUnit(u, pause.unit)));
+  }
+
   async settingsUtxo(instance: SettingsInstance): Promise<UTxO | undefined> {
     const utxos = await this.provider.fetchAddressUTxOs(instance.address);
     return inlineOnly(utxos.find((u) => hasUnit(u, instance.policyId + instance.tokenName)));
@@ -287,11 +307,17 @@ export class Safi {
 
   async state(now?: number): Promise<SafiState> {
     const time = now ?? (await chainTime(this.provider));
-    const [walletUtxo, membersUtxo, policyUtxo] = await Promise.all([
+    const [walletUtxo, membersUtxo, policyUtxo, pauseUtxo] = await Promise.all([
       this.walletUtxo(),
       this.settingsUtxo(this.scripts.members),
       this.settingsUtxo(this.scripts.policy),
+      this.pauseUtxo(),
     ]);
+    let pause: SafiState["pause"] = null;
+    if (pauseUtxo) {
+      const decoded = decodePauseState(pauseUtxo.output.plutusData!);
+      pause = { ...decoded, active: pauseActive(decoded, time) };
+    }
     let wallet: SafiState["wallet"] = null;
     if (walletUtxo) {
       const datum = decodeWalletDatum(walletUtxo.output.plutusData!);
@@ -339,7 +365,7 @@ export class Safi {
         nextIndex: decoded.next ? this.policyIndexOf(decoded.next.spenders) : -1,
       };
     }
-    return { wallet, members, policy, now: time };
+    return { wallet, members, pause, policy, now: time };
   }
 
   // ------------------------------------------------------------- deployment
@@ -382,6 +408,8 @@ export class Safi {
 
   /** Whether a withdraw-0 script's stake credential is registered, when the provider can tell. */
   private async isRegistered(script: PlutusScript): Promise<boolean> {
+    // Yaci Store reports accounts it has never seen as active: always register there.
+    if (this.provider instanceof YaciProvider) return false;
     const fetcher = this.provider as Partial<Pick<IFetcher, "fetchAccountInfo">>;
     if (!fetcher.fetchAccountInfo) return false;
     const reward = serializeRewardAddress(resolveScriptHash(script.code, script.version), true, this.scripts.networkId);
@@ -562,7 +590,9 @@ export class Safi {
     const config = this.deployment.policies[index]!;
     const scripts = this.policyScripts(index);
     // Each delegated script past the first three adds to the size and budget.
-    const fee = p.fee ?? DEFAULT_SPEND_FEE + EXTRA_SCRIPT_FEE * BigInt(scripts.all.length - 3);
+    // Never above the policy's own fee cap, which would refuse it.
+    const estimate = DEFAULT_SPEND_FEE + EXTRA_SCRIPT_FEE * BigInt(scripts.all.length - 3);
+    const fee = p.fee ?? (estimate < BigInt(config.maxFee) ? estimate : BigInt(config.maxFee));
 
     const from = slotStart(this.builder, p.now ?? (await chainTime(this.provider)));
     const end = periodEnd(from, config.intervalMs);
@@ -606,6 +636,7 @@ export class Safi {
         redeemer: { data: walletSpendRedeemer() },
       }),
       referenceInput({ utxo: membersUtxo }),
+      scripts.pauseGuard ? referenceInput({ utxo: await this.requireUtxo(this.pauseUtxo(), "Pause switch") }) : [],
       output({ address: p.to, value: paid }),
       output({
         label: "wallet",
@@ -620,6 +651,85 @@ export class Safi {
       }),
     ];
     return this.builder.build(parts, { payer: p.agent, fee });
+  }
+
+  // ------------------------------------------------------------ pause switch
+
+  /**
+   * Launch the pause switch: mint its one-shot NFT from one of the payer's
+   * UTxOs, unpaused. Records `deployment.pause` (persist the deployment after
+   * submitting); policies with `pauseGuard` can then be proposed.
+   */
+  async launchPauseTx(payer: TxWallet): Promise<BuiltTx> {
+    if (this.deployment.pause) throw new Error("The pause switch is already launched");
+    const { changeAddress } = await this.builder.readPayer(payer);
+    const seeds = Object.values(this.deployment.seeds);
+    const candidates = (await this.provider.fetchAddressUTxOs(changeAddress)).filter(
+      (u) => lovelaceOf(u) >= 5_000_000n && !seeds.some((s) => sameIn(s, u.input)),
+    );
+    const seed = candidates.sort((a, b) => Number(lovelaceOf(b) - lovelaceOf(a)))[0];
+    if (!seed) throw new Error("The payer needs a UTxO of at least 5 ADA");
+    this.deployment.pause = { seed: { txHash: seed.input.txHash, outputIndex: seed.input.outputIndex } };
+    this.scripts = safiScripts(this.deployment);
+    const pause = this.scripts.pause!;
+    return this.builder.build(
+      [
+        spend.pubKey({ utxo: seed }),
+        mint.plutus({ script: pause.script, redeemer: { data: mConStr0([]) }, assets: { [PAUSE_TOKEN_NAME]: 1n } }),
+        output({
+          address: pause.address,
+          value: { lovelace: 2_000_000n, [pause.unit]: 1n },
+          datum: { type: "inline", data: pauseStateData(false, null) },
+        }),
+      ],
+      { payer, ...this.keepSeeds() },
+    );
+  }
+
+  /** One human pauses the agent, effective as soon as the transaction lands. */
+  async pauseTx(p: { payer: TxWallet; signer: string }): Promise<BuiltTx> {
+    const pause = this.scripts.pause;
+    if (!pause) throw new Error("No pause switch in this deployment");
+    const utxo = await this.requireUtxo(this.pauseUtxo(), "Pause switch");
+    return this.builder.build(
+      [
+        guard.pubKey({ keyHash: p.signer }),
+        spend.plutus({ utxo, script: pause.script, redeemer: { data: mConStr0([]) } }),
+        output({
+          address: pause.address,
+          value: { lovelace: lovelaceOf(utxo), [pause.unit]: 1n },
+          datum: { type: "inline", data: pauseStateData(true, null) },
+        }),
+      ],
+      { payer: p.payer, ...this.keepSeeds() },
+    );
+  }
+
+  /**
+   * The quorum schedules the end of a pause, `applyDelayMs` after this
+   * transaction's validity window. Returns when payments resume.
+   */
+  async resumeTx(p: { payer: TxWallet; signers: string[]; now?: number }): Promise<{ built: BuiltTx; resumeAt: number }> {
+    const pause = this.scripts.pause;
+    if (!pause) throw new Error("No pause switch in this deployment");
+    const utxo = await this.requireUtxo(this.pauseUtxo(), "Pause switch");
+    const from = slotStart(this.builder, p.now ?? (await chainTime(this.provider)));
+    const until = from + PAY_TTL_MS;
+    const resumeAt = until + this.deployment.applyDelayMs;
+    const built = await this.builder.build(
+      [
+        validity({ from, until }),
+        this.quorumParts(p.signers),
+        spend.plutus({ utxo, script: pause.script, redeemer: { data: mConStr1([]) } }),
+        output({
+          address: pause.address,
+          value: { lovelace: lovelaceOf(utxo), [pause.unit]: 1n },
+          datum: { type: "inline", data: pauseStateData(true, resumeAt) },
+        }),
+      ],
+      { payer: p.payer, ...this.keepSeeds() },
+    );
+    return { built, resumeAt };
   }
 
   // ------------------------------------------------------------- governance

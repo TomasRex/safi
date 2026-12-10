@@ -74,6 +74,20 @@ export function decodePeriodState(data: PlutusJson): PeriodState {
   return { period: int(period, "period"), accSpend: int(acc, "acc_spend") };
 }
 
+/** `PauseState { paused, resume_at }`, the pause switch's datum. */
+export type PauseState = { paused: boolean; resumeAt: number | null };
+
+export function decodePauseState(cbor: string): PauseState {
+  const [paused, resumeAt] = constr(deserializeDatum<PlutusJson>(cbor), "PauseState");
+  const at = option(resumeAt);
+  return { paused: constrIndex(paused) === 1, resumeAt: at ? int(at, "resume_at") : null };
+}
+
+/** Whether the agent may pay at `time` under `state`. */
+export function pauseActive(state: PauseState, time: number): boolean {
+  return !state.paused || (state.resumeAt !== null && time >= state.resumeAt);
+}
+
 /** A Settings datum whose values are decoded by `decode`. */
 export type DecodedSettings<T> = { current: T; next: T | null; nextApply: number | null };
 
