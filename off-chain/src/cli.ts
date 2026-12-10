@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { BuiltTx, MeshWallet } from "@meshsdk/core";
 
@@ -10,6 +10,8 @@ import {
   createProvider,
   deploymentPath,
   keyHashOf,
+  KEYS_DIR,
+  ROLES,
   loadDeployment,
   loadEnv,
   requireMnemonic,
@@ -87,6 +89,31 @@ type DeployConfig = {
   policy: PolicyConfig;
   depositAda?: number;
 };
+
+/**
+ * Move each `<ROLE>_MNEMONIC` out of .env.local into its own keys/<ROLE>.env,
+ * so the agent's process never reads a human's key. Nothing is printed.
+ */
+function splitKeys() {
+  const local = ".env.local";
+  if (!existsSync(local)) throw new Error("No off-chain/.env.local");
+  mkdirSync(KEYS_DIR, { recursive: true });
+  const kept: string[] = [];
+  const moved: string[] = [];
+  for (const line of readFileSync(local, "utf-8").split(/\r?\n/)) {
+    const role = ROLES.find((r) => line.trim().startsWith(`${r}_MNEMONIC=`));
+    if (!role) {
+      kept.push(line);
+      continue;
+    }
+    const file = `${KEYS_DIR}/${role}.env`;
+    if (existsSync(file)) throw new Error(`${file} exists already; not overwriting it`);
+    writeFileSync(file, line.trim() + "\n", { mode: 0o600 });
+    moved.push(role);
+  }
+  writeFileSync(local, kept.join("\n"));
+  console.log(moved.length ? `Moved ${moved.join(", ")} to ${KEYS_DIR}/<ROLE>.env` : "No mnemonics in .env.local");
+}
 
 async function deploy(ctx: Ctx, configPath: string) {
   const config = JSON.parse(readFileSync(configPath, "utf-8")) as DeployConfig;
@@ -243,6 +270,7 @@ async function main() {
       return;
     }
     case "keys": {
+      if (args[0] === "split") return splitKeys();
       for (const role of ["AGENT", "HUMAN_1", "HUMAN_2", "HUMAN_3"] as Role[]) {
         if (!ctx.env.mnemonics[role]) continue;
         const w = await wallet(ctx, role);

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { config as loadDotenv } from "dotenv";
+import { config as loadDotenv, parse as parseDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
@@ -35,7 +35,10 @@ export type SafiEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
-  /** `<ROLE>_MNEMONIC`, when set. */
+  /**
+   * `<ROLE>_MNEMONIC`, when set. Read on first use, so a process only ever
+   * reads the keys of the roles it signs for (see `readMnemonic`).
+   */
   mnemonics: Partial<Record<Role, string[]>>;
 };
 
@@ -43,6 +46,12 @@ export type SafiEnv = {
  * Load the environment: the shared ../.env (network and devnet connection,
  * written by `just -f devnet/Justfile dev`) and the gitignored .env.local
  * (secrets: provider keys and test mnemonics). Never overrides process.env.
+ *
+ * Keys: one file per role, keys/<ROLE>.env (gitignored), holding that role's
+ * `<ROLE>_MNEMONIC`. Each process opens only the files of the roles it signs
+ * for: the agent reads keys/AGENT.env and never a human's key, the panel only
+ * its pauser's, and the public panel none. A `<ROLE>_MNEMONIC` in .env.local
+ * or the environment still works, for a single-machine demo.
  *
  * Provider, in order: INDEXER_URL (a local devnet) → PROVIDER=koios (KOIOS_URL,
  * optional KOIOS_API_KEY) → BLOCKFROST_PROJECT_ID → DEMETER_API_KEY.
@@ -86,10 +95,23 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): SafiEnv {
 
   const mnemonics: SafiEnv["mnemonics"] = {};
   for (const role of ROLES) {
-    const words = e(`${role}_MNEMONIC`);
-    if (words) mnemonics[role] = words.split(/\s+/);
+    Object.defineProperty(mnemonics, role, {
+      enumerable: true,
+      get: () => readMnemonic(role),
+    });
   }
   return { network, networkId: NETWORK_IDS[network], provider, mnemonics };
+}
+
+/** Where each role's key file lives. */
+export const KEYS_DIR = process.env.SAFI_KEYS_DIR ?? "keys";
+
+/** A role's mnemonic: keys/<ROLE>.env first, then `<ROLE>_MNEMONIC`. */
+export function readMnemonic(role: Role): string[] | undefined {
+  const file = `${KEYS_DIR}/${role}.env`;
+  const fromFile = existsSync(file) ? parseDotenv(readFileSync(file))[`${role}_MNEMONIC`] : undefined;
+  const words = (fromFile ?? process.env[`${role}_MNEMONIC`] ?? "").trim();
+  return words ? words.split(/\s+/) : undefined;
 }
 
 export function createProvider(config: ProviderConfig, network: Network): ChainProvider {
@@ -157,7 +179,7 @@ export async function walletFromMnemonic(
 
 export function requireMnemonic(env: SafiEnv, role: Role): string[] {
   const words = env.mnemonics[role];
-  if (!words) throw new Error(`Set ${role}_MNEMONIC in off-chain/.env.local (a test wallet)`);
+  if (!words) throw new Error(`Put ${role}_MNEMONIC (a test wallet) in off-chain/${KEYS_DIR}/${role}.env`);
   return words;
 }
 

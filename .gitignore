@@ -32,3 +32,6 @@ blueprint/plutus.json
 off-chain/invoices/
 off-chain/logs/
 devnet/.yaci-devnet.log
+
+# Per-role test keys (off-chain/keys/<ROLE>.env)
+off-chain/keys/
