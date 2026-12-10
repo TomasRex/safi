@@ -11,15 +11,15 @@
   "applyDelayMs": 600000,
   "seeds": {
     "members": {
-      "txHash": "952796a51ee2e0cd245a68978580f80bdc6423906a5e0977ec0bc32aca563c5a",
+      "txHash": "e5f6347f30a8c8aeb5693a72312ae1f6269c4f342987dac212a4576e0cddadc9",
       "outputIndex": 0
     },
     "policy": {
-      "txHash": "952796a51ee2e0cd245a68978580f80bdc6423906a5e0977ec0bc32aca563c5a",
+      "txHash": "e5f6347f30a8c8aeb5693a72312ae1f6269c4f342987dac212a4576e0cddadc9",
       "outputIndex": 1
     },
     "wallet": {
-      "txHash": "952796a51ee2e0cd245a68978580f80bdc6423906a5e0977ec0bc32aca563c5a",
+      "txHash": "e5f6347f30a8c8aeb5693a72312ae1f6269c4f342987dac212a4576e0cddadc9",
       "outputIndex": 2
     }
   },
@@ -31,44 +31,61 @@
       ],
       "intervalMs": 3600000,
       "maxSpend": 50000000,
-      "maxFee": 1000000
+      "maxFee": 1000000,
+      "tokens": [
+        {
+          "symbol": "tUSD",
+          "policyId": "40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070",
+          "assetName": "74555344",
+          "decimals": 6,
+          "maxSpend": 300000000
+        }
+      ]
     }
   ],
   "refScripts": {
-    "22327c6264cf8773b6abc5e7a4149bdf2ff2dd5cfa3345b69334e41c": {
-      "txHash": "d38dd7830875f76daeb3e5722186ede582b8ddf4579d2e9dd92358c7658b3534",
+    "d6a14f2663d1920040b8f2971a940396e8735d41e441ab4e212ead78": {
+      "txHash": "b063c3f9d3807d9c47101c6486b3b8cfc5ad4c868c20d00f3a752ad39e8acc57",
       "outputIndex": 0
     },
-    "147e4e0eedd67c726a655e223377b9dc384b9cbba4a188472a285ac0": {
-      "txHash": "b01a69198335abfcfd89df7c0f3b7032f6b122c95e38d62b84a8096271b11689",
+    "2ea36ef88626f00f35cc13e35eafb91ec0762e40c0c5a2b7d0ef0753": {
+      "txHash": "343baf8c31cb3dcea7cd1a20f4bc1d996e3f21245d5184e1060a835c6c622607",
       "outputIndex": 0
     },
     "eee3d1185a817c4e9cdfd3d09b91e0cb04cf3c0ab7a9d91a09623fc8": {
-      "txHash": "b01a69198335abfcfd89df7c0f3b7032f6b122c95e38d62b84a8096271b11689",
+      "txHash": "343baf8c31cb3dcea7cd1a20f4bc1d996e3f21245d5184e1060a835c6c622607",
       "outputIndex": 1
     },
-    "d2e88d2b6b9d9998c290af34138ad15c5980c011217bd3ff3fd41712": {
-      "txHash": "e4eb6414862c8a71b83e78008f64a938f248dd0079bf54f13d19050881481208",
+    "6e66724ca901e561598622aa12104057165f0745487a6007cce23578": {
+      "txHash": "d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb",
       "outputIndex": 0
     },
-    "dfda42b80dd44b2b1a0c4c949e1a2b7bcb34684afc59776a4b48fd4a": {
-      "txHash": "e4eb6414862c8a71b83e78008f64a938f248dd0079bf54f13d19050881481208",
+    "60b021707ac9bac76fcad41679a91a11ae9b93ab269e9b7569143170": {
+      "txHash": "d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb",
       "outputIndex": 1
     },
-    "7c8402da6ef215b8ac17eab5cff703bb8f9452e63ab7748bc396c206": {
-      "txHash": "e4eb6414862c8a71b83e78008f64a938f248dd0079bf54f13d19050881481208",
+    "dd3966505768553d65140421f44b42fc7d1c9ec2738b241d6218aa9d": {
+      "txHash": "d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb",
       "outputIndex": 2
+    },
+    "dfc3303e77a566a1fef7ce91f51bb1214591337c961c51bd30911e49": {
+      "txHash": "d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb",
+      "outputIndex": 3
+    },
+    "066e1752625260ae68cfbd8266b10275f071e2f7c6288196d2e61371": {
+      "txHash": "d0c397654760c68e0dadc5282c4f135b02a3653417516af567a25ded67a314cb",
+      "outputIndex": 4
     }
   },
   "addresses": {
-    "wallet": "addr_test1wq3rylrzvn8cwuak40z70fq5n00jlukatnarx3dkjv6wg8qrk4eqk",
-    "walletNftPolicy": "22327c6264cf8773b6abc5e7a4149bdf2ff2dd5cfa3345b69334e41c",
-    "safiAdmin": "147e4e0eedd67c726a655e223377b9dc384b9cbba4a188472a285ac0",
+    "wallet": "addr_test1wrt2znexv0geyqzqhrefwx55qwtwsu6ag8jyr26wyyh267qz5k2kp",
+    "walletNftPolicy": "d6a14f2663d1920040b8f2971a940396e8735d41e441ab4e212ead78",
+    "safiAdmin": "2ea36ef88626f00f35cc13e35eafb91ec0762e40c0c5a2b7d0ef0753",
     "humanQuorum": "eee3d1185a817c4e9cdfd3d09b91e0cb04cf3c0ab7a9d91a09623fc8",
-    "membersSettingsPolicy": "289fc23c5b134207aef771ab4074575201886c91b8a350ae3340baae",
-    "policySettingsPolicy": "ba58ccecc8e8224f09f6f36d50c0722f3c8e7b9cad4bce88398d8516",
-    "fullRecipientAllowList": "d2e88d2b6b9d9998c290af34138ad15c5980c011217bd3ff3fd41712",
-    "lovelaceSpendingPeriodLimit": "dfda42b80dd44b2b1a0c4c949e1a2b7bcb34684afc59776a4b48fd4a",
-    "feeCap": "7c8402da6ef215b8ac17eab5cff703bb8f9452e63ab7748bc396c206"
+    "membersSettingsPolicy": "a422b4324b928a819379f20b41fb9a3324c4bac2ea7883cf73ad46ef",
+    "policySettingsPolicy": "9c2b6b13d9de4534c356ff2033026da41629ac35048e215aa76b5df9",
+    "fullRecipientAllowList": "6e66724ca901e561598622aa12104057165f0745487a6007cce23578",
+    "lovelaceSpendingPeriodLimit": "60b021707ac9bac76fcad41679a91a11ae9b93ab269e9b7569143170",
+    "feeCap": "dd3966505768553d65140421f44b42fc7d1c9ec2738b241d6218aa9d"
   }
 }
