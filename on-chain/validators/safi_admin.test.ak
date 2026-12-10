@@ -2,11 +2,10 @@
 //// these with the reused contracts-library scripts live in `attacks.test.ak`.
 
 use cardano/address.{Script}
-use cardano/address
-use contracts_library/authorization
 use cardano/assets.{add, from_asset, from_lovelace}
 use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction.{Transaction, placeholder}
+use contracts_library/authorization
 use contracts_library/smart_wallet/types as wallet
 use human_quorum
 use safi/fixtures.{
@@ -82,27 +81,25 @@ test a10_update_to_an_unapproved_policy() fail {
 
 /// A10: dropping a spender (here `fee_cap`) is also a different policy.
 test a10_update_dropping_a_spender() fail {
-  let datum =
-    wallet.WalletDatum {
-      spenders: [
-        Pair(fixtures.new_allow_list_hash, fixtures.stateless()),
-        Pair(
-          fixtures.period_limit_hash,
-          period_state(fixtures.period_end, 20_000_000),
-        ),
-      ],
-      depositors: [],
-    }
+  let datum = wallet.WalletDatum {
+    spenders: [
+      Pair(fixtures.new_allow_list_hash, fixtures.stateless()),
+      Pair(
+        fixtures.period_limit_hash,
+        period_state(fixtures.period_end, 20_000_000),
+      ),
+    ],
+    depositors: [],
+  }
   run_admin(update_tx(datum, policy_settings(new_approval())))
 }
 
 /// A10: adding a depositor the humans never approved.
 test a10_update_adding_a_depositor() fail {
-  let datum =
-    wallet.WalletDatum {
-      ..new_wallet_datum(),
-      depositors: [Pair(fixtures.allow_list_hash, fixtures.stateless())],
-    }
+  let datum = wallet.WalletDatum {
+    ..new_wallet_datum(),
+    depositors: [Pair(fixtures.allow_list_hash, fixtures.stateless())],
+  }
   run_admin(update_tx(datum, policy_settings(new_approval())))
 }
 
@@ -127,13 +124,12 @@ test a11_update_without_settings() fail {
 test a12_update_with_a_pending_proposal() fail {
   let current: Data = approval()
   let next: Data = new_approval()
-  let pending =
-    settings_input(
-      fixtures.policy_settings_policy,
-      current,
-      Some(next),
-      Some(fixtures.now),
-    )
+  let pending = settings_input(
+    fixtures.policy_settings_policy,
+    current,
+    Some(next),
+    Some(fixtures.now),
+  )
   run_admin(update_tx(new_wallet_datum(), pending))
 }
 
@@ -142,13 +138,12 @@ test a12_update_with_a_pending_proposal() fail {
 test a12_update_to_current_policy_while_pending() fail {
   let current: Data = approval()
   let next: Data = new_approval()
-  let pending =
-    settings_input(
-      fixtures.policy_settings_policy,
-      current,
-      Some(next),
-      Some(fixtures.now),
-    )
+  let pending = settings_input(
+    fixtures.policy_settings_policy,
+    current,
+    Some(next),
+    Some(fixtures.now),
+  )
   let datum = wallet_datum(period_state(fixtures.period_end, 20_000_000))
   run_admin(update_tx(datum, pending))
 }
@@ -157,15 +152,14 @@ test a12_update_to_current_policy_while_pending() fail {
 /// not hide the real wallet's update from the check.
 test update_checked_despite_a_decoy_wallet() fail {
   let decoy_hash = #"de0cde0cde0cde0cde0cde0cde0cde0cde0cde0cde0cde0cde0cde0c"
-  let decoy =
-    transaction.Input {
-      output_reference: fixtures.out_ref(5),
-      output: transaction.Output {
-        ..wallet_output(2_000_000, new_wallet_datum()),
-        address: address.from_script(decoy_hash),
-        value: from_lovelace(2_000_000) |> add(decoy_hash, wallet_token_name, 1),
-      },
-    }
+  let decoy = transaction.Input {
+    output_reference: fixtures.out_ref(5),
+    output: transaction.Output {
+      ..wallet_output(2_000_000, new_wallet_datum()),
+      address: address.from_script(decoy_hash),
+      value: from_lovelace(2_000_000) |> add(decoy_hash, wallet_token_name, 1),
+    },
+  }
   let decoy_redeemer: Data = wallet.UpdatePermissions { out_ix: 1 }
   let base = update_tx(new_wallet_datum(), policy_settings(approval()))
   run_admin(
@@ -264,11 +258,7 @@ test a17_close_skimming_funds() fail {
 
 /// A9: the agent's own signature never satisfies the admin credential.
 test a9_agent_signature_is_not_the_admin() {
-  !authorization.is_authorized(
-    Script(fixtures.admin_hash),
-    [agent],
-    [],
-  )
+  !authorization.is_authorized(Script(fixtures.admin_hash), [agent], [])
 }
 
 /// The admin approves nothing outside Mint, UpdatePermissions and Close.

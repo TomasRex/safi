@@ -9,7 +9,8 @@ use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
 }
 use contracts_library/settings/types.{SettingsDatum} as settings_types
-use contracts_library/smart_wallet/types.{WalletConfig, WalletDatum} as wallet_types
+use contracts_library/smart_wallet/types.{WalletConfig,
+  WalletDatum} as wallet_types
 use contracts_library/smart_wallet/withdrawal_scripts/lovelace_spending_period_limit_logic.{
   SpendingPeriodState,
 } as period_logic

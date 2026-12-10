@@ -84,71 +84,67 @@ fn is_wallet_input(input: Input, wallet_token_name: AssetName) -> Bool {
 }
 
 fn collect_actions(config: AdminConfig, self: Transaction) -> Actions {
-  let spends =
-    self.inputs
-      |> list.filter(fn(input) { is_wallet_input(input, config.wallet_token_name) })
-      |> list.map(
-          fn(input) {
-            expect Some(raw) =
-              pairs.get_first(
-                self.redeemers,
-                transaction.Spend(input.output_reference),
-              )
-            expect action: wallet.SpendRedeemer = raw
-            Pair(input, action)
-          },
-        )
-  let updated =
-    list.filter_map(
-      spends,
-      fn(pair) {
-        when pair.2nd is {
-          wallet.UpdatePermissions { out_ix } -> Some(out_ix)
-          _ -> None
-        }
-      },
-    )
-  let closed =
-    list.filter_map(
-      spends,
-      fn(pair) {
-        when pair.2nd is {
-          wallet.Close -> Some(pair.1st)
-          _ -> None
-        }
-      },
-    )
-  let minted =
-    list.filter_map(
-      self.redeemers,
-      fn(pair) {
-        when pair.1st is {
-          transaction.Mint(policy) ->
-            if quantity_of(self.mint, policy, config.wallet_token_name) == 1 {
-              expect action: wallet.MintRedeemer = pair.2nd
-              when action is {
-                wallet.Mint { out_ix } -> Some(out_ix)
-                wallet.Burn -> None
-              }
-            } else {
-              None
+  let spends = self.inputs
+    |> list.filter(
+        fn(input) { is_wallet_input(input, config.wallet_token_name) },
+      )
+    |> list.map(
+        fn(input) {
+          expect Some(raw) = pairs.get_first(
+            self.redeemers,
+            transaction.Spend(input.output_reference),
+          )
+          expect action: wallet.SpendRedeemer = raw
+          Pair(input, action)
+        },
+      )
+  let updated = list.filter_map(
+    spends,
+    fn(pair) {
+      when pair.2nd is {
+        wallet.UpdatePermissions { out_ix } -> Some(out_ix)
+        _ -> None
+      }
+    },
+  )
+  let closed = list.filter_map(
+    spends,
+    fn(pair) {
+      when pair.2nd is {
+        wallet.Close -> Some(pair.1st)
+        _ -> None
+      }
+    },
+  )
+  let minted = list.filter_map(
+    self.redeemers,
+    fn(pair) {
+      when pair.1st is {
+        transaction.Mint(policy) ->
+          if quantity_of(self.mint, policy, config.wallet_token_name) == 1 {
+            expect action: wallet.MintRedeemer = pair.2nd
+            when action is {
+              wallet.Mint { out_ix } -> Some(out_ix)
+              wallet.Burn -> None
             }
-          _ -> None
-        }
-      },
-    )
+          } else {
+            None
+          }
+        _ -> None
+      }
+    },
+  )
   Actions { configured: list.concat(updated, minted), closed }
 }
 
 /// The approved policy, read from the policy Settings reference input. Fails
 /// when the instance is missing or a change is still pending.
 pub fn approved_policy(config: AdminConfig, self: Transaction) -> PolicyApproval {
-  let datum =
-    get_settings_datum(
-      self,
-      config.policy_settings_policy,
-      config.policy_settings_token_name,
-    )
+  let datum = get_settings_datum(
+    self,
+    config.policy_settings_policy,
+    config.policy_settings_token_name,
+  )
   expect None = datum.next
   expect approval: PolicyApproval = datum.current
   approval
@@ -173,8 +169,10 @@ fn configured_as_approved(
   list.all(
     out_ixs,
     fn(out_ix) {
-      expect Some(Output { datum: InlineDatum(raw), .. }) =
-        list.at(self.outputs, out_ix)
+      expect Some(Output { datum: InlineDatum(raw), .. }) = list.at(
+        self.outputs,
+        out_ix,
+      )
       expect datum: wallet.WalletDatum = raw
       matches_approval(datum, approval)
     },
@@ -186,20 +184,22 @@ fn closed_to_recovery(
   closed: List<Input>,
   self: Transaction,
 ) -> Bool {
-  let held =
-    list.foldl(closed, 0, fn(input, acc) { acc + lovelace_of(input.output.value) })
-  let recovered =
-    list.foldl(
-      self.outputs,
-      0,
-      fn(output, acc) {
-        if output.address == config.recovery {
-          acc + lovelace_of(output.value)
-        } else {
-          acc
-        }
-      },
-    )
+  let held = list.foldl(
+    closed,
+    0,
+    fn(input, acc) { acc + lovelace_of(input.output.value) },
+  )
+  let recovered = list.foldl(
+    self.outputs,
+    0,
+    fn(output, acc) {
+      if output.address == config.recovery {
+        acc + lovelace_of(output.value)
+      } else {
+        acc
+      }
+    },
+  )
   and {
     authorization.is_authorized(
       config.quorum,
