@@ -54,7 +54,8 @@ export type SafiEnv = {
  * or the environment still works, for a single-machine demo.
  *
  * Provider, in order: INDEXER_URL (a local devnet) → PROVIDER=koios (KOIOS_URL,
- * optional KOIOS_API_KEY) → BLOCKFROST_PROJECT_ID → DEMETER_API_KEY.
+ * optional KOIOS_API_KEY) → BLOCKFROST_PROJECT_ID → DEMETER_API_KEY → Koios
+ * with no key, when none of these is set.
  */
 export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): SafiEnv {
   for (const path of envFiles) {
@@ -87,10 +88,9 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): SafiEnv {
         `https://${e("DEMETER_API_KEY")}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`,
     };
   } else {
-    throw new Error(
-      "No chain provider configured. Start a devnet (just -f devnet/Justfile dev) " +
-        "or set BLOCKFROST_PROJECT_ID, PROVIDER=koios or DEMETER_API_KEY in off-chain/.env.local",
-    );
+    // Nothing configured: Koios, which needs no key, so a fresh clone reads
+    // the chain with no setup.
+    provider = { kind: "koios", url: `https://${network}.koios.rest/api/v1` };
   }
 
   const mnemonics: SafiEnv["mnemonics"] = {};
