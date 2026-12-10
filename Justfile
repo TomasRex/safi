@@ -7,6 +7,9 @@
 # such a mode. Run one directly, e.g. `just -f <dir>/Justfile dev`; list a
 # component's targets with `just -f <dir>/Justfile --list`. See README.md.
 
+# On Windows, run recipes with Git's bash even from PowerShell or cmd.
+set windows-shell := ['scripts\windows-sh.cmd', "-cu"]
+
 default:
     @just --list
 

@@ -16,6 +16,10 @@
 #               (INDEXER_URL / INDEXER_PORT / YACI_ADMIN_URL). Off-chain
 #               components read those and connect automatically.
 
+# On Windows, run recipes with Git's bash even from PowerShell or cmd
+# (scripts\windows-sh.cmd here forwards to the one at the project root).
+set windows-shell := ['scripts\windows-sh.cmd', "-cu"]
+
 build:
     @echo "Nothing to build — Yaci DevKit is a runtime devnet."
     @echo "Run 'just test' for an integration test or 'just dev' for a persistent devnet."

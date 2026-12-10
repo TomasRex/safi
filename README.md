@@ -66,15 +66,19 @@ The project was generated with [cardano-init](https://github.com/input-output-hk
 
 Needs [`just`](https://just.systems), [Aiken](https://aiken-lang.org), Node 20+
 and, for the end-to-end tests, either the Yaci DevKit CLI
-(`npm install -g @bloxbean/yaci-devkit`, Linux or macOS) or Docker. On Windows
-run `just` from Git Bash; the devnet runs in Docker.
+(`npm install -g @bloxbean/yaci-devkit`, Linux or macOS) or Docker.
+
+On Windows, install [Git for Windows](https://git-scm.com) and run `just` from
+the project root or a component folder, in PowerShell, cmd or Git Bash. The
+Justfiles run their recipes with Git's bash there (`scripts/windows-sh.cmd`
+finds it next to `git.exe`), and the devnet runs in Docker.
 
 ```bash
 just build    # blueprint first, then the off-chain library
 just test     # on-chain tests, then a throwaway devnet and the end-to-end tests
 ```
 
-`just test` runs the 57 Aiken tests (honest paths and every attack), then
+`just test` runs the 50 Aiken tests (honest paths and every attack), then
 starts a devnet and submits real transactions: a deployment, honest payments,
 the attacks the chain must refuse, a policy change through the waiting period,
 the compromised agent, and the kill switch. Each refusal is checked against the

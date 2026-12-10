@@ -9,6 +9,10 @@
 # The end-to-end tests in src/safi.e2e.test.ts run only when INDEXER_URL
 # points at a Yaci devnet; otherwise they are skipped.
 
+# On Windows, run recipes with Git's bash even from PowerShell or cmd
+# (scripts\windows-sh.cmd here forwards to the one at the project root).
+set windows-shell := ['scripts\windows-sh.cmd', "-cu"]
+
 # Install dependencies only when needed — node_modules is missing, or
 # package.json changed since the last install. Keeps repeat runs fast and quiet
 # (no npm output at all when deps are already up to date).

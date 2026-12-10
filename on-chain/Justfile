@@ -8,6 +8,10 @@
 #   just -f off-chain/Justfile pause
 #   just -f off-chain/Justfile unpause
 
+# On Windows, run recipes with Git's bash even from PowerShell or cmd
+# (scripts\windows-sh.cmd here forwards to the one at the project root).
+set windows-shell := ['scripts\windows-sh.cmd', "-cu"]
+
 build:
     @aiken build
     @cp -f plutus.json ../blueprint/plutus.json
