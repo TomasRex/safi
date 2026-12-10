@@ -25,8 +25,16 @@ whose rejection is checked against the script that must refuse it.
 | A14 | Apply a change before its waiting period ends | Settings (`next_apply`) | `a14_*`, e2e |
 | A15 | Rotate the agent key with no wait | Settings of the members | `a15_*`, e2e |
 | A16 | One human, or no quorum at all, closes the wallet | `human_quorum`, `safi_admin` | `a16_*` |
-| A17 | Close the wallet to another address, or skim part of the funds | `safi_admin` (recovery fixed at deployment) | `a17_*`, e2e |
+| A17 | Close the wallet to another address, or skim part of the funds, ADA or tokens | `safi_admin` (recovery fixed at deployment, every asset counted) | `a17_*`, e2e |
 | A18 | Park funds at the wallet address without the NFT | smart wallet `Spend` | `a18_*` |
+| A19 | Pay more of a stablecoin than its budget, at once or split over payments | `token_spending_period_limit` | `a19_*`, e2e |
+| A20 | Understate the stablecoin spent so far, or stretch the validity over two periods | `token_spending_period_limit` | `a20_*` |
+| A21 | Pay the stablecoin to an address outside the provider list | `full_recipient_allow_list` (it checks every output, whatever it carries) | `a21_*`, e2e |
+| A22 | Move a token the policy does not list, such as another token the wallet holds | `asset_allow_list` | `a22_*` |
+| A23 | Rewrite a budget's stored state (say, a huge negative spend) in a permissions update | smart wallet `UpdatePermissions` (kept spenders keep their `Data`; added ones are published, which checks an empty state) | `registration_needs_an_empty_state` |
+
+A stablecoin payment also pays some ADA (every output carries a minimum), and
+that ADA still counts against the lovelace budget.
 
 ## What SAFI does not cover
 

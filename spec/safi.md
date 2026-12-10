@@ -35,6 +35,7 @@ Reused from [contracts-library](https://github.com/input-output-hk/contracts-lib
 | `full_recipient_allow_list` | Every output of a spend goes to an approved provider or back to the wallet. |
 | `lovelace_spending_period_limit` | At most `max_spend` lovelace leaves the wallet per period of `interval_ms`. State: `SpendingPeriodState { period, acc_spend }`. |
 | `fee_cap` | The transaction fee is at most `max_fee`. |
+| `asset_allow_list` | Only with stablecoins: only the listed tokens may leave the wallet (ADA is not a token here and is governed by the scripts above). |
 
 Written for SAFI (`on-chain/validators/`):
 
@@ -42,6 +43,18 @@ Written for SAFI (`on-chain/validators/`):
 |---|---|---|
 | `human_quorum` | `humans`, `threshold` | Withdraw-0: at least `threshold` distinct `humans` signed (the library's `members_signed`). Deployed as 2 of 3. |
 | `safi_admin` | policy Settings policy and token name, wallet token name, `quorum`, `recovery` | Withdraw-0 admin of the smart wallet. See below. |
+| `token_spending_period_limit` | wallet, wallet token name, token `policy` and `asset_name`, `interval`, `max_spend` | Withdraw-0 spender: at most `max_spend` units of one token leave the wallet per period. Same rule and state as `lovelace_spending_period_limit` (whose types and helpers it reuses), counting the token instead of lovelace. Registration requires an empty state. One per token. |
+
+### Stablecoins
+
+A policy may list tokens, each with its own budget per period. The wallet then
+has, after the three lovelace scripts, `asset_allow_list` with those tokens
+and one `token_spending_period_limit` per token. All budgets share the period.
+A token payment carries about 2 ADA, which counts against the lovelace budget;
+the recipient list applies to it like to any output. On preprod the token is
+tUSD, a test stablecoin SAFI mints itself (`off-chain/src/tusd.ts`: a native
+script policy signed by the first human, 6 decimals), standing in for a real
+one such as USDM.
 
 ### `safi_admin`
 
@@ -56,7 +69,8 @@ wallet action and:
   value, and that Settings has no pending change (`next == None`). The policy
   Settings is read as a reference input identified by its NFT.
 - **`Close`**: the quorum credential is invoked, and the recovery address
-  receives at least the lovelace held by the closed wallet inputs.
+  receives at least everything the closed wallet inputs held (lovelace and
+  every token, the burned wallet NFT aside).
 - Anything else fails.
 
 Each spender's configuration (the provider list, the budget, the fee cap) is
@@ -81,7 +95,8 @@ apply.
 ## Invariants
 
 1. Only the agent can move funds out, and only through every spender.
-2. A spend pays only approved providers, within the period budget and fee cap.
+2. A spend pays only approved providers, within the period budget and fee cap,
+   and moves only listed tokens, each within its own budget.
 3. The wallet's spenders change only to a set two humans proposed, that waited
    `apply_delay` in public, and that two humans applied.
 4. No wallet update is accepted while a policy change is pending.
