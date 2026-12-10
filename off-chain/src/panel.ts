@@ -22,7 +22,9 @@ const env = loadEnv();
 const provider = createProvider(env.provider, env.network);
 const networkName = env.provider.kind === "yaci" ? "devnet" : env.network;
 const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
-const network = await resolveNetwork(env, provider);
+// Resolved on the first request, so a provider that is down shows up as an
+// error in the page instead of stopping the server.
+let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
 
 function explorer(): string | null {
   if (networkName === "devnet") return null;
@@ -31,7 +33,8 @@ function explorer(): string | null {
 
 async function snapshot() {
   const deployment = loadDeployment(path);
-  if (!deployment) return { deployed: false, network: networkName, path };
+  if (!deployment) return { deployed: false, network: networkName, provider: env.provider.kind, path };
+  network ??= await resolveNetwork(env, provider);
   const safi = new Safi({ provider, network, deployment });
   const s = await safi.state();
   const policies = deployment.policies.map((p, index) => ({ index, ...p }));
