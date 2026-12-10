@@ -36,7 +36,7 @@
   .pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
   .pill.paid { background: rgba(62,207,142,.15); color: var(--ok); }
   .pill.refused { background: rgba(255,107,107,.15); color: var(--bad); }
-  .pill.error { background: rgba(245,184,75,.15); color: var(--warn); }
+  .pill.error, .pill.pending { background: rgba(245,184,75,.15); color: var(--warn); }
   .countdown { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--warn); }
   .countdown.ready { color: var(--ok); }
   table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
@@ -124,7 +124,8 @@
     <div id="pending"></div>
   </section>
   <section class="w12" id="attemptsSection">
-    <h2>Agent attempts</h2>
+    <h2 id="attemptsTitle">Agent attempts</h2>
+    <p class="intro" id="attemptsNote" style="display:none"></p>
     <div id="attempts"></div>
   </section>
 </main>
@@ -150,7 +151,6 @@ function duration(ms) {
 
 function render() {
   const s = state;
-  $("attemptsSection").style.display = s.public ? "none" : "";
   $("net").textContent = `${s.network} · ${s.provider ?? ""}`;
   if (!s.deployed) {
     $("main").innerHTML = `<section class="w12"><span class="empty">No deployment at ${esc(s.path)}. Run the deploy step first.</span></section>`;
@@ -268,6 +268,11 @@ function renderPending() {
 
 function renderAttempts() {
   const list = state.attempts ?? [];
+  $("attemptsTitle").textContent = state.historical ? "Agent attempts: a recorded run" : "Agent attempts";
+  $("attemptsNote").style.display = state.historical && list.length ? "" : "none";
+  $("attemptsNote").textContent = "History, not live: what the agent tried on " + state.network +
+    " on " + (list.length ? new Date(list[list.length - 1].time).toLocaleDateString() : "") +
+    ", from its attempt log. Paid rows link to the transaction; a refused payment never reached the chain, so it has none.";
   if (!list.length) {
     $("attempts").innerHTML = `<span class="empty">No attempts yet. Run the agent to see them here.</span>`;
     return;
@@ -280,7 +285,7 @@ function renderAttempts() {
       <td class="mono">${link("address", a.to)}</td>
       <td>${amount(a)}</td>
       <td><span class="pill ${a.outcome}">${a.outcome}</span>
-        ${a.outcome === "paid" ? link("transaction", a.txHash) : ""}
+        ${a.outcome === "paid" || a.outcome === "pending" ? link("transaction", a.txHash) : ""}
         ${a.outcome === "refused" ? `<span class="sub">by the ${esc(a.refusedBy)} script</span>` : ""}
         ${a.outcome === "error" ? `<span class="sub">${esc(a.error)}</span>` : ""}</td>
     </tr>`).join("")}

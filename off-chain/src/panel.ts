@@ -55,6 +55,9 @@ const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
 let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
 const PAUSER = (process.env.PANEL_PAUSER ?? "HUMAN_1") as Role;
 const PUBLIC = process.env.PANEL_PUBLIC === "1";
+// A real run on this network, kept with the deployment (public data only):
+// shown when there is no live attempt log, as in the public panel.
+const HISTORY = process.env.SAFI_HISTORY ?? `../deployments/${networkName}.history.jsonl`;
 const PAUSE_TOKEN = randomBytes(24).toString("hex");
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"].map((h) => `${h}:${PORT}`);
 
@@ -115,6 +118,12 @@ function explorer(): string | null {
   return networkName === "mainnet" ? "https://cardanoscan.io" : `https://${networkName}.cardanoscan.io`;
 }
 
+function attemptsToShow() {
+  const live = PUBLIC ? [] : readAttempts(ATTEMPT_LOG);
+  if (live.length) return { attempts: live.reverse().slice(0, 50), historical: false };
+  return { attempts: readAttempts(HISTORY).reverse().slice(0, 50), historical: true };
+}
+
 async function snapshot(local: boolean) {
   const deployment = loadDeployment(path);
   if (!deployment) return { deployed: false, network: networkName, provider: env.provider.kind, path };
@@ -154,7 +163,7 @@ async function snapshot(local: boolean) {
     pauser: PAUSER,
     public: PUBLIC,
     pauseToken: !PUBLIC && local ? PAUSE_TOKEN : undefined,
-    attempts: PUBLIC ? [] : readAttempts(ATTEMPT_LOG).reverse().slice(0, 50),
+    ...attemptsToShow(),
   };
 }
 
