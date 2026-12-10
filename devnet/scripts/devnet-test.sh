@@ -14,6 +14,8 @@
 #
 # Invoked via `sh scripts/devnet-test.sh` (no exec bit; see the interface
 # contract). Yaci DevKit supports Linux x64 and macOS arm64 (not Windows).
+# Where the CLI is missing but Docker is running (Windows with Docker Desktop),
+# the devnet runs the same npm CLI inside a Linux container instead.
 set -eu
 
 API_URL="http://localhost:8080/api/v1/"
@@ -22,7 +24,26 @@ LOG=".yaci-devnet.log"
 # PID it names.
 YACI_PIDFILE="$HOME/.yaci-cli/yaci-cli.pid"
 
-if ! command -v yaci-devkit >/dev/null 2>&1; then
+# Docker fallback: the npm CLI inside a node:22 container. Named volumes keep
+# the CLI and the node binaries it downloads between runs. The image's
+# NODE_VERSION variable must be unset, or Yaci tries to download a
+# cardano-node of that version.
+DOCKER_NAME="safi-yaci-test"
+USE_DOCKER=""
+# The npm CLI installs on Windows but refuses to run there ("Unsupported
+# platform: win32"), so it counts as missing.
+HAVE_CLI=""
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) ;;
+  *) command -v yaci-devkit >/dev/null 2>&1 && HAVE_CLI=1 ;;
+esac
+if [ -z "$HAVE_CLI" ] && command -v docker >/dev/null 2>&1   && docker info >/dev/null 2>&1; then
+  USE_DOCKER=1
+fi
+WAIT_SECONDS="${DEVNET_WAIT_SECONDS:-${USE_DOCKER:+600}}"
+WAIT_SECONDS="${WAIT_SECONDS:-150}"
+
+if [ -z "$USE_DOCKER" ] && [ -z "$HAVE_CLI" ]; then
   if [ -n "${CARDANO_INIT_REQUIRE_DEVNET:-}" ]; then
     echo "✗ yaci-devkit is not installed, but CARDANO_INIT_REQUIRE_DEVNET is set."
     echo "  Install it: npm install -g @bloxbean/yaci-devkit"
@@ -63,6 +84,10 @@ process_tree() {
 # file, as a Ctrl-C may already have killed the wrapper and orphaned it).
 # Upstream: https://github.com/bloxbean/yaci-devkit/issues/220
 stop_devnet() {
+  if [ -n "$USE_DOCKER" ]; then
+    docker rm -f "$DOCKER_NAME" >/dev/null 2>&1 || true
+    return 0
+  fi
   [ -n "$DEVNET_PID" ] || return 0
   if kill -0 "-$DEVNET_PID" 2>/dev/null; then
     set -- "-$DEVNET_PID"
@@ -98,7 +123,11 @@ teardown() {
   trap - EXIT INT TERM # run once, even when a signal's exit re-fires EXIT
   if [ "$status" -ne 0 ]; then
     echo "Recent devnet log:"
-    tail -n 80 "$LOG" 2>/dev/null || true
+    if [ -n "$USE_DOCKER" ]; then
+      docker logs --tail 80 "$DOCKER_NAME" 2>&1 || true
+    else
+      tail -n 80 "$LOG" 2>/dev/null || true
+    fi
   fi
   echo "Tearing down the ephemeral devnet ..."
   stop_devnet
@@ -113,16 +142,25 @@ echo "Starting ephemeral Yaci devnet (logs: $LOG) ..."
 # stop_devnet can stop all of it at once. `setsid` does this on Linux; job
 # control does it elsewhere (macOS), but dash turns job control off when
 # there is no terminal, as in CI.
-if command -v setsid >/dev/null 2>&1; then
+if [ -n "$USE_DOCKER" ]; then
+  echo "yaci-devkit is not installed; running it in Docker ($DOCKER_NAME)."
+  docker rm -f "$DOCKER_NAME" >/dev/null 2>&1 || true
+  docker run -d --name "$DOCKER_NAME" -p 8080:8080 -p 10000:10000 \
+    -v safi-yaci-npm:/opt/yaci -v safi-yaci-home:/root/.yaci-cli \
+    node:22-bookworm sh -c 'unset NODE_VERSION; export PATH=/opt/yaci/bin:$PATH
+      command -v yaci-devkit >/dev/null ||
+        npm install -g --prefix /opt/yaci @bloxbean/yaci-devkit@0.12.0
+      yaci-devkit up --enable-yaci-store' >/dev/null
+elif command -v setsid >/dev/null 2>&1; then
   nohup setsid yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
 else
   set -m 2>/dev/null
   nohup yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
   set +m
 fi
-DEVNET_PID=$!
+[ -n "$USE_DOCKER" ] || DEVNET_PID=$!
 
-echo "Waiting for the devnet node, indexer and faucet (up to 150s) ..."
+echo "Waiting for the devnet node, indexer and faucet (up to ${WAIT_SECONDS}s) ..."
 node -e "
 const url = '${API_URL}blocks/latest';
 const adminUrl = 'http://localhost:10000/local-cluster/api/admin/devnet/tip';
@@ -130,7 +168,7 @@ const faucetUrl = 'http://localhost:10000/local-cluster/api/addresses/topup';
 // An enterprise address with an all-zero key hash. Nobody can spend from it,
 // so the probe's ADA never shows up in a test wallet.
 const probeAddress = 'addr_test1vqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqd9tg5t';
-const deadline = Date.now() + 150000;
+const deadline = Date.now() + ${WAIT_SECONDS} * 1000;
 let firstHeight;
 let chainReady = false;
 let lastFaucet = 'no response';
