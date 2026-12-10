@@ -18,8 +18,11 @@ set windows-shell := ['scripts\windows-sh.cmd', "-cu"]
 # (no npm output at all when deps are already up to date).
 #`--no-fund --no-audit --loglevel=error` trims npm's noise when it does run.
 # Delete node_modules (or `just clean`) to force a fresh install.
+# Then inline ../blueprint/plutus.json into src/blueprint.generated.ts, which
+# every command imports.
 _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @node scripts/bundle-blueprint.mjs > /dev/null
 
 # Build the importable library into dist/ (JS + type declarations).
 build: _install

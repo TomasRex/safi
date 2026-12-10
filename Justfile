@@ -43,9 +43,10 @@ test-integration:
 deploy-preprod:
     @just -f off-chain/Justfile deploy ../deployments/preprod.config.json
 
-# The read-only panel against the deployment of the network in .env
-# (http://localhost:5173). Long-running: Ctrl-C to stop.
-frontend:
+# The panel against the deployment of the network in .env
+# (http://localhost:5173). Builds the blueprint first, so it works from a
+# fresh clone. Long-running: Ctrl-C to stop.
+frontend: build-on-chain
     @just -f off-chain/Justfile panel
 
 # --- Aggregate tasks ---

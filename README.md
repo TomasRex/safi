@@ -218,7 +218,7 @@ The project was generated with [cardano-init](https://github.com/input-output-hk
 
 ## Quick start
 
-Needs [`just`](https://just.systems), [Aiken](https://aiken-lang.org), Node 20+
+Needs [`just`](https://just.systems), [Aiken](https://aiken-lang.org), Node 22+
 and, for the end-to-end tests, either the Yaci DevKit CLI
 (`npm install -g @bloxbean/yaci-devkit`, Linux or macOS) or Docker.
 
