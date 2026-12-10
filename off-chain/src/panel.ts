@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
@@ -24,8 +25,12 @@ import { describe, plans, runTrial } from "./tryit.js";
 //
 // One write: the "Pause agent" button. It is there only when the pause switch
 // is launched and the mnemonic of PANEL_PAUSER (default HUMAN_1) is in
-// .env.local, and it answers only requests from this machine. A production
-// panel would have the human sign in their own wallet instead.
+// keys/<PAUSER>.env (or .env.local), and it answers only this machine's own
+// page: a loopback connection, a Host of localhost, a matching Origin, and a
+// per-run token that only that page can read. Another site open in the same
+// browser can neither read the token nor send the header without a CORS
+// preflight, which this server never grants. A production panel would have
+// the human sign in their own wallet instead.
 //
 // "Try the attack" builds the payment a compromised agent would make for each
 // prompt injection and has the chain evaluate it, without signing or
@@ -50,6 +55,23 @@ const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
 let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
 const PAUSER = (process.env.PANEL_PAUSER ?? "HUMAN_1") as Role;
 const PUBLIC = process.env.PANEL_PUBLIC === "1";
+const PAUSE_TOKEN = randomBytes(24).toString("hex");
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"].map((h) => `${h}:${PORT}`);
+
+/** Whether a request comes from the panel's own page on this machine. */
+function fromOwnPage(req: import("node:http").IncomingMessage): boolean {
+  const remote = req.socket.remoteAddress ?? "";
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) return false;
+  const host = req.headers.host ?? "";
+  if (!LOCAL_HOSTS.includes(host)) return false;
+  const origin = req.headers.origin;
+  return origin === undefined || origin === `http://${host}`;
+}
+
+function tokenMatches(given: string | string[] | undefined): boolean {
+  if (typeof given !== "string" || given.length !== PAUSE_TOKEN.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(PAUSE_TOKEN));
+}
 
 async function openSafi(): Promise<Safi> {
   const deployment = loadDeployment(path);
@@ -93,7 +115,7 @@ function explorer(): string | null {
   return networkName === "mainnet" ? "https://cardanoscan.io" : `https://${networkName}.cardanoscan.io`;
 }
 
-async function snapshot() {
+async function snapshot(local: boolean) {
   const deployment = loadDeployment(path);
   if (!deployment) return { deployed: false, network: networkName, provider: env.provider.kind, path };
   network ??= await resolveNetwork(env, provider);
@@ -128,9 +150,10 @@ async function snapshot() {
       nextApply: s.policy.nextApply,
     },
     pause: s.pause,
-    canPause: !PUBLIC && Boolean(deployment.pause && env.mnemonics[PAUSER]),
+    canPause: !PUBLIC && local && Boolean(deployment.pause && env.mnemonics[PAUSER]),
     pauser: PAUSER,
     public: PUBLIC,
+    pauseToken: !PUBLIC && local ? PAUSE_TOKEN : undefined,
     attempts: PUBLIC ? [] : readAttempts(ATTEMPT_LOG).reverse().slice(0, 50),
   };
 }
@@ -138,7 +161,7 @@ async function snapshot() {
 createServer(async (req, res) => {
   try {
     if (req.url === "/api/state") {
-      const body = JSON.stringify(await snapshot());
+      const body = JSON.stringify(await snapshot(fromOwnPage(req)));
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(body);
       return;
@@ -170,10 +193,9 @@ createServer(async (req, res) => {
       return;
     }
     if (req.url === "/api/pause" && req.method === "POST") {
-      const remote = req.socket.remoteAddress ?? "";
-      if (PUBLIC || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) {
+      if (PUBLIC || !fromOwnPage(req) || !tokenMatches(req.headers["x-safi-pause-token"])) {
         res.writeHead(403, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "Pausing from the panel works only on this machine" }));
+        res.end(JSON.stringify({ error: "Pausing from the panel works only from its own page, on this machine" }));
         return;
       }
       const deployment = loadDeployment(path);

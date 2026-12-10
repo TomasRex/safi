@@ -225,7 +225,7 @@ $("pauseBtn").addEventListener("click", async () => {
   btn.disabled = true;
   btn.textContent = "Pausing…";
   try {
-    const res = await fetch("/api/pause", { method: "POST" });
+    const res = await fetch("/api/pause", { method: "POST", headers: { "x-safi-pause-token": state.pauseToken ?? "" } });
     const body = await res.json();
     if (body.error) throw new Error(body.error);
     await refresh();
