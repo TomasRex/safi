@@ -47,6 +47,15 @@
   .empty { color: var(--muted); font-style: italic; }
   .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13.5px; }
   .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .status { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .status .state { font-size: 22px; font-weight: 700; letter-spacing: .04em; }
+  .status.active .state { color: var(--ok); }
+  .status.paused { border-color: var(--bad); background: rgba(255,107,107,.08); }
+  .status.paused .state { color: var(--bad); }
+  .status.resuming .state { color: var(--warn); }
+  .status button { margin-left: auto; font: inherit; font-weight: 700; color: #fff; background: var(--bad);
+    border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+  .status button:disabled { opacity: .5; cursor: default; }
   #error { display: none; margin: 16px 28px 0; padding: 10px 14px; border-radius: 8px;
     background: rgba(255,107,107,.12); color: var(--bad); font-size: 13.5px; }
 </style>
@@ -59,6 +68,11 @@
 </header>
 <div id="error"></div>
 <main id="main">
+  <section class="w12 status" id="status" style="display:none">
+    <span class="state" id="statusState"></span>
+    <span class="sub" id="statusText"></span>
+    <button id="pauseBtn" style="display:none">Pause agent</button>
+  </section>
   <section class="w4">
     <h2>Wallet</h2>
     <div class="big" id="balance">–</div>
@@ -158,7 +172,46 @@ function render() {
 
   renderPending();
   renderAttempts();
+  renderStatus();
 }
+
+function renderStatus() {
+  const s = state;
+  if (!s.pause) { $("status").style.display = "none"; return; }
+  $("status").style.display = "flex";
+  const now = s.now + (Date.now() - fetchedAt);
+  const p = s.pause;
+  const live = !p.paused || (p.resumeAt !== null && now >= p.resumeAt);
+  const resuming = p.paused && p.resumeAt !== null && !live;
+  $("status").className = "w12 status " + (live ? "active" : resuming ? "resuming" : "paused");
+  $("statusState").textContent = live ? "AGENT ACTIVE" : resuming ? "PAUSED, RESUMING" : "AGENT PAUSED";
+  $("statusText").textContent = live
+    ? `Any one human can pause it at once.${s.wallet?.policy?.pauseGuard ? "" : " (The wallet's policy does not check the switch yet.)"}`
+    : resuming
+      ? `${s.threshold} of ${s.humans.length} humans asked to resume: payments restart in ${duration(p.resumeAt - now)}. Any human can pause again.`
+      : `The chain refuses every payment. Resuming takes ${s.threshold} of ${s.humans.length} humans and a ${duration(s.applyDelayMs)} wait.`;
+  const btn = $("pauseBtn");
+  btn.style.display = s.canPause && (live || resuming) ? "inline-block" : "none";
+}
+
+$("pauseBtn").addEventListener("click", async () => {
+  const btn = $("pauseBtn");
+  if (!confirm(`Pause the agent now? This signs with ${state.pauser}. Resuming needs ${state.threshold} humans and a wait.`)) return;
+  btn.disabled = true;
+  btn.textContent = "Pausing…";
+  try {
+    const res = await fetch("/api/pause", { method: "POST" });
+    const body = await res.json();
+    if (body.error) throw new Error(body.error);
+    await refresh();
+  } catch (e) {
+    $("error").textContent = "Could not pause: " + e.message;
+    $("error").style.display = "block";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Pause agent";
+  }
+});
 
 function renderPending() {
   const s = state;
@@ -226,7 +279,7 @@ async function refresh() {
 }
 refresh();
 setInterval(refresh, 15000);
-setInterval(() => state?.deployed && renderPending(), 1000);
+setInterval(() => { if (state?.deployed) { renderPending(); renderStatus(); } }, 1000);
 </script>
 </body>
 </html>

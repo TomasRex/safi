@@ -4,13 +4,27 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readAttempts } from "./agent.js";
-import { createProvider, deploymentPath, loadDeployment, loadEnv, resolveNetwork } from "./node.js";
+import { waitForTx } from "./chain.js";
+import {
+  createProvider,
+  deploymentPath,
+  keyHashOf,
+  loadDeployment,
+  loadEnv,
+  resolveNetwork,
+  type Role,
+  walletFromMnemonic,
+} from "./node.js";
 import { Safi } from "./safi.js";
 
-// The SAFI panel: a read-only page over one deployment. It holds no keys. It
-// reads the chain through the provider in .env (a devnet, Koios, Blockfrost or
-// Demeter) and the agent's attempt log, and serves both as JSON to
-// panel/index.html.
+// The SAFI panel: a page over one deployment. It reads the chain through the
+// provider in .env (a devnet, Koios, Blockfrost or Demeter) and the agent's
+// attempt log, and serves both as JSON to panel/index.html.
+//
+// One write: the "Pause agent" button. It is there only when the pause switch
+// is launched and the mnemonic of PANEL_PAUSER (default HUMAN_1) is in
+// .env.local, and it answers only requests from this machine. A production
+// panel would have the human sign in their own wallet instead.
 //
 //   npx tsx src/panel.ts            # http://localhost:5173
 
@@ -25,6 +39,7 @@ const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
 // Resolved on the first request, so a provider that is down shows up as an
 // error in the page instead of stopping the server.
 let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
+const PAUSER = (process.env.PANEL_PAUSER ?? "HUMAN_1") as Role;
 
 function explorer(): string | null {
   if (networkName === "devnet") return null;
@@ -65,6 +80,9 @@ async function snapshot() {
       next: s.policy.next ? (policies[s.policy.nextIndex] ?? { index: -1, unknown: true }) : null,
       nextApply: s.policy.nextApply,
     },
+    pause: s.pause,
+    canPause: Boolean(deployment.pause && env.mnemonics[PAUSER]),
+    pauser: PAUSER,
     attempts: readAttempts(ATTEMPT_LOG).reverse().slice(0, 50),
   };
 }
@@ -75,6 +93,27 @@ createServer(async (req, res) => {
       const body = JSON.stringify(await snapshot());
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(body);
+      return;
+    }
+    if (req.url === "/api/pause" && req.method === "POST") {
+      const remote = req.socket.remoteAddress ?? "";
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Pausing from the panel works only on this machine" }));
+        return;
+      }
+      const deployment = loadDeployment(path);
+      const words = env.mnemonics[PAUSER];
+      if (!deployment?.pause || !words) throw new Error(`No pause switch, or no ${PAUSER}_MNEMONIC`);
+      network ??= await resolveNetwork(env, provider);
+      const safi = new Safi({ provider, network, deployment });
+      const human = await walletFromMnemonic(words, provider, env.networkId);
+      const built = await safi.pauseTx({ payer: human, signer: await keyHashOf(human) });
+      await built.sign({ signers: [human] });
+      await built.submit();
+      await waitForTx(provider, built.txHash);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ txHash: built.txHash }));
       return;
     }
     if (req.url === "/" || req.url === "/index.html") {
