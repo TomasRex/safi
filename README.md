@@ -19,13 +19,33 @@ send everything to a recovery address fixed at deployment.
   limits: [`SECURITY.md`](SECURITY.md)
 - What got in the way while building it: [`FRICTION_LOG.md`](FRICTION_LOG.md)
 
+## Run it
+
+From a fresh clone, with no keys and no configuration:
+
 ```bash
-just frontend    # the panel, at http://localhost:5173 (reads deployments/preprod.json)
+just build      # compile the validators, then the TypeScript SDK
+just test       # 94 Aiken tests, then a throwaway Yaci devnet and 24 off-chain tests
+just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
-The panel only reads the chain. Copy `off-chain/.env.example` to
-`off-chain/.env.local` and set `PROVIDER=koios` (no key needed) or a
-`BLOCKFROST_PROJECT_ID`.
+Needs [`just`](https://just.systems), [Aiken](https://aiken-lang.org) v1.1.24,
+Node 22+ and internet access. The devnet tests also need the Yaci DevKit CLI
+(`npm install -g @bloxbean/yaci-devkit@0.12.0`, Linux x64 or macOS) or a
+running Docker. Without either they skip; set `CARDANO_INIT_REQUIRE_DEVNET=1`
+to make that an error instead.
+
+No environment variables are needed:
+
+- `just test` generates its own wallets on the devnet and funds them from its
+  faucet.
+- `just frontend` reads preprod through Koios, which needs no key. To use
+  Blockfrost instead, put `BLOCKFROST_PROJECT_ID` in `off-chain/.env.local`.
+  `PORT` changes the port.
+- Signing on preprod (deploying, paying, pausing) needs test wallets; see
+  [Running it on preprod](#running-it-on-preprod).
+
+The same steps run in CI on every push: `.github/workflows/test.yml`.
 
 ### Try the attack
 
@@ -38,7 +58,7 @@ evaluate the wallet's scripts on it. The page shows which script refused it.
 Nothing is signed or submitted, so it needs no wallet and no key. A refused
 transaction never reaches the chain, so an explorer cannot show it; this can.
 
-To serve it publicly (no keys anywhere; the chain is read through Koios):
+To serve it on a public URL instead (no keys anywhere):
 
 ```bash
 docker build -t safi-panel .
