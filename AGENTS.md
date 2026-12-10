@@ -71,11 +71,21 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 `spec/` holds the protocol's specification as plain Markdown: actors, assets, validators, transactions and invariants. It is the statement of intent the code is reviewed against. **Read the relevant spec before changing a validator or transaction, and update it in the same change.** If the code and the spec disagree, flag it rather than silently picking one.
 
-## The worked example
+## The protocol: SAFI Agent Firewall
 
-Every generated project ships the **same** worked example — a **gift card**: a one-shot minting policy that mints a unique token gated by a specific UTxO, plus a `redeem` validator that releases a locked gift when the token is burned. On- and off-chain sides share the same parameter ABI through the blueprint, which is why the project builds and its tests pass out of the box. Use it as the template for real logic; replace it, don't accrete around it. Its human-readable specification, when present, is under [`spec/`](spec/).
+The project implements SAFI (see `spec/safi.md` and `docs/threat-model.md`):
+a contracts-library smart wallet that an AI agent pays from, limited by three
+delegated scripts (recipient allow list, spending period limit, fee cap), with
+two Settings instances (the agent key and the approved policy) governed by a
+2-of-3 human quorum. SAFI's own validators are `safi_admin` (the wallet's
+admin) and `human_quorum`; both are in the blueprint. The wallet, Settings and
+the delegated scripts are **not** in `blueprint/plutus.json`: they ship
+precompiled in `@contracts-library/meshjs`, and the Aiken side uses
+`input-output-hk/contracts-library-aiken`. The library is pre-release and not
+audited; keep both versions pinned (v0.2.0) and bump them together.
 
-This project was generated with `--contracts-library` (**beta**): the `redeem` validator also reads a Settings UTxO from the [contracts-library](https://github.com/input-output-hk/contracts-library) as a reference input and refuses to release a gift card while its `pause_protocol` flag is `True`. On-chain it uses the `input-output-hk/contracts-library-aiken` package; off-chain it drives Settings through `@contracts-library/meshjs` (`just settings-init`, `just pause`, `just unpause` in `off-chain/`). The Settings validator is **not** in `blueprint/plutus.json`: it ships precompiled in `@contracts-library/meshjs`, so don't look for it in (or add it to) the on-chain component. Another off-chain tool could read this blueprint, but it would have to compile Settings from `contracts-library-aiken` and write the Settings and gift-card transactions itself. The library is pre-release and not audited; keep the Aiken and npm package versions pinned and bump them together, and expect breaking changes between v0.x releases.
+Off-chain, `just -f off-chain/Justfile --list` shows the CLI (deploy, pay,
+propose, apply, update, close), the agent and the panel.
 
 ## Cardano knowledge: use cardano-dev-skills
 
