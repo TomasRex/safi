@@ -169,7 +169,16 @@ function addresses(safi: Safi) {
     ),
     ...Object.fromEntries((safi.deployment.policies[0]!.tokens ?? []).map((t) => [`${t.symbol}Policy`, t.policyId])),
     ...(s.pause ? { pauseSwitch: s.pause.address, pauseSwitchPolicy: s.pause.policyId } : {}),
+    ...pauseGuardHash(safi),
   };
+}
+
+/** The `pause_guard` hash, from the first known policy that uses it. */
+function pauseGuardHash(safi: Safi): { pauseGuard?: string } {
+  const index = safi.deployment.policies.findIndex((p) => p.pauseGuard);
+  if (index < 0 || !safi.scripts.pause) return {};
+  const hashes = safi.policyScripts(index).hashes;
+  return { pauseGuard: hashes[hashes.length - 1] };
 }
 
 function printAddresses(safi: Safi) {

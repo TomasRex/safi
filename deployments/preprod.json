@@ -41,6 +41,25 @@
           "maxSpend": 300000000
         }
       ]
+    },
+    {
+      "allowed": [
+        "addr_test1qqgflw4mtzvwfn20j87a554ym7lkshc5e0pxm3xdh6kk2cuvp7n4ac0sfvmqa05kmsrkdny5v5lal9lt32n2mpjmkuvsu5jlea",
+        "addr_test1qpwtn9d669x9nufkz635xvlws9j5wrd8200wc8t3pwyfnfud4pmz97d5q2my8jx6p2xtqzumhg4tvg63a9kynujjmktq228zx0"
+      ],
+      "intervalMs": 3600000,
+      "maxSpend": 50000000,
+      "maxFee": 1000000,
+      "tokens": [
+        {
+          "symbol": "tUSD",
+          "policyId": "40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070",
+          "assetName": "74555344",
+          "decimals": 6,
+          "maxSpend": 300000000
+        }
+      ],
+      "pauseGuard": true
     }
   ],
   "refScripts": {
@@ -89,6 +108,15 @@
     "feeCap": "dd3966505768553d65140421f44b42fc7d1c9ec2738b241d6218aa9d",
     "assetAllowList": "dfc3303e77a566a1fef7ce91f51bb1214591337c961c51bd30911e49",
     "tUSDSpendingPeriodLimit": "066e1752625260ae68cfbd8266b10275f071e2f7c6288196d2e61371",
-    "tUSDPolicy": "40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070"
+    "tUSDPolicy": "40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070",
+    "pauseSwitch": "addr_test1wpc25m0hqsuumdlmgnht6pv97d38dhjy34r9aj3dd5a79kgx3zmn2",
+    "pauseSwitchPolicy": "70aa6df70439cdb7fb44eebd0585f36276de448d465eca2d6d3be2d9",
+    "pauseGuard": "cde6c7ac84c8f9b9359e49e5720f6e6b23ad8fa1fefe44bf5441a1f5"
+  },
+  "pause": {
+    "seed": {
+      "txHash": "680a781bd002909f32d8ec8c0442567095128c4364fb0357687531947c088e91",
+      "outputIndex": 1
+    }
   }
 }

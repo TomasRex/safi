@@ -82,6 +82,9 @@ Deployment file: [`deployments/preprod.json`](deployments/preprod.json).
 | `fee_cap` (1 ADA) | `dd3966505768553d65140421f44b42fc7d1c9ec2738b241d6218aa9d` |
 | `asset_allow_list` (tUSD only) | `dfc3303e77a566a1fef7ce91f51bb1214591337c961c51bd30911e49` |
 | `token_spending_period_limit` (300 tUSD per hour) | `066e1752625260ae68cfbd8266b10275f071e2f7c6288196d2e61371` |
+| Pause switch address | [`addr_test1wpc25m0hqsuumdlmgnht6pv97d38dhjy34r9aj3dd5a79kgx3zmn2`](https://preprod.cardanoscan.io/address/addr_test1wpc25m0hqsuumdlmgnht6pv97d38dhjy34r9aj3dd5a79kgx3zmn2) |
+| Pause switch NFT policy (`pause` script hash) | `70aa6df70439cdb7fb44eebd0585f36276de448d465eca2d6d3be2d9` |
+| `pause_guard` (policy #1) | `cde6c7ac84c8f9b9359e49e5720f6e6b23ad8fa1fefe44bf5441a1f5` |
 | tUSD policy id (asset name `tUSD`, 6 decimals) | [`40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070`](https://preprod.cardanoscan.io/tokenPolicy/40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070) |
 
 Transactions:
@@ -103,6 +106,22 @@ Transactions:
 Refused by the chain in the same run, so there is no transaction to link: the
 injected 90 ADA (spending period limit), the injected 250 tUSD (tUSD period
 limit) and 10 tUSD to the attacker (recipient allow list).
+
+The pause switch, added later through governance:
+
+| Step | Transaction |
+|---|---|
+| Launch the pause switch (one-shot NFT) | [`fa837061…`](https://preprod.cardanoscan.io/transaction/fa837061f2d25c6c9ad5baf5ee00fe714d9f6e2854914a0d033131547befd7a9) |
+| Two humans propose policy #1 (adds `pause_guard`) | [`b45b5587…`](https://preprod.cardanoscan.io/transaction/b45b5587d752397eb34359d3cedad971e364d1b05279248d906c4db8325acd5d) |
+| Two humans apply it after the 10-minute wait | [`92c6e084…`](https://preprod.cardanoscan.io/transaction/92c6e0841ead4788b69fd8191131aaba03a7d2cb2ccc66340d5aacb5a5f521bc) |
+| The wallet is rewritten to policy #1 | [`9788687c…`](https://preprod.cardanoscan.io/transaction/9788687c8eafea43ef3929bd4b16d7966b9cb0aed80a5c3f3a36d71b56a8fd8d) |
+| The agent pays 5 ADA | [`dd4e3a66…`](https://preprod.cardanoscan.io/transaction/dd4e3a66b057667bd77ee82dc37ccbe3acbaf8d061ca9196047b04185ecc8e54) |
+| One human (HUMAN_3) pauses the agent | [`117fff83…`](https://preprod.cardanoscan.io/transaction/117fff836629f1070b4efcf38922b3a4d75b29eb6b8651f58c02eea9ff2635b3) |
+| Two humans resume it, effective 10 minutes later | [`b2c599d9…`](https://preprod.cardanoscan.io/transaction/b2c599d93e71c7d254e63613cfb49f3e5dae08350ed0504b65d9cfd862e9d67c) |
+| After the wait, the agent pays 5 ADA again | [`40258e45…`](https://preprod.cardanoscan.io/transaction/40258e450348d4b2166d93394b39c1997077ca3ee8dd26c6cb65cd18f56657da) |
+
+While paused, the chain refused 5 ADA and 10 tUSD (pause switch), and 5 ADA
+again after the resume was scheduled but before the wait was over.
 
 An earlier deployment, from before stablecoin support, was closed with the kill
 switch: [`dbc69060…`](https://preprod.cardanoscan.io/transaction/dbc69060ce6592f0a26a03a6f307a31f67edd7055224181e1253310fed7885c9)

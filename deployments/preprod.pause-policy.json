@@ -1,0 +1,19 @@
+{
+  "allowed": [
+    "addr_test1qqgflw4mtzvwfn20j87a554ym7lkshc5e0pxm3xdh6kk2cuvp7n4ac0sfvmqa05kmsrkdny5v5lal9lt32n2mpjmkuvsu5jlea",
+    "addr_test1qpwtn9d669x9nufkz635xvlws9j5wrd8200wc8t3pwyfnfud4pmz97d5q2my8jx6p2xtqzumhg4tvg63a9kynujjmktq228zx0"
+  ],
+  "intervalMs": 3600000,
+  "maxSpend": 50000000,
+  "maxFee": 1000000,
+  "tokens": [
+    {
+      "symbol": "tUSD",
+      "policyId": "40bd33d1059aaee17b7d101ed90e1d19ca3acde2754d312174ef3070",
+      "assetName": "74555344",
+      "decimals": 6,
+      "maxSpend": 300000000
+    }
+  ],
+  "pauseGuard": true
+}
