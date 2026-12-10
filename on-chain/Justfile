@@ -17,7 +17,7 @@ build:
     @cp -f plutus.json ../blueprint/plutus.json
 
 test:
-    @aiken check
+    @aiken check --max-success 1000
 
 clean:
     @rm -rf build/
