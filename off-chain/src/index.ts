@@ -1,11 +1,7 @@
-// Library entry point. Re-exports the framework-agnostic core so the package
-// can be imported from a backend or a frontend:
-//
-//   import { GiftCardContract, ProtocolSettings } from "safi-off-chain";
-//
-// Node-only helpers (reading the blueprint from disk, building a wallet from
-// environment variables, persisting the Settings deployment) live behind the
-// "safi-off-chain/node" subpath so they never reach a browser
-// bundle.
-export * from "./contract.js";
-export * from "./settings.js";
+// safi-sdk: the browser-safe entry point. Node helpers (env, mnemonics,
+// deployment files) are under "./node".
+export * from "./blueprint.js";
+export * from "./chain.js";
+export * from "./datums.js";
+export * from "./safi.js";
+export * from "./scripts.js";

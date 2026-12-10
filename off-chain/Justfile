@@ -1,15 +1,13 @@
-# Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
-# the Settings protocol's pause flag
+# Off-chain component (MeshJS + contracts-library, beta): the SAFI SDK and CLI.
 # Part of safi
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
-# range of @contracts-library/meshjs, whose Settings parts src/settings.ts
-# builds with a Mesh TxBuilder. Since 1.9.2, MeshWallet caches the wallet's
-# UTxOs for 10 s; a submit clears that cache as long as the wallet and the
-# contracts share one provider object (see src/node.ts). Otherwise a
-# transaction built right after another one spends UTxOs that one already
-# spent ("Unknown transaction input"). Re-run the devnet integration test
-# before bumping either package.
+# range of @contracts-library/meshjs. MeshWallet caches the wallet's UTxOs for
+# 10 s; a submit clears that cache as long as the wallet and the contracts
+# share one provider object (see src/node.ts).
+#
+# The end-to-end tests in src/safi.e2e.test.ts run only when INDEXER_URL
+# points at a Yaci devnet; otherwise they are skipped.
 
 # Install dependencies only when needed — node_modules is missing, or
 # package.json changed since the last install. Keeps repeat runs fast and quiet
@@ -26,35 +24,41 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings value.
+# Status of the deployment on the current network (deployments/<net>.json).
 dev: _install
-    npm run start
+    npx tsx src/cli.ts status
 
-# Launch the Settings instance (pause_protocol = false), owned by your wallet's
-# key, and save it to settings.json. Gift cards are bound to it. <delay> is the
-# minimum ms between proposing a change and applying it.
-settings-init delay="0": _install
-    npx tsx src/cli.ts settings-init {{delay}}
+# Key hashes of the test wallets in .env.local (agent and three humans).
+keys: _install
+    npx tsx src/cli.ts keys
 
-# Pause the protocol: propose pause_protocol = true, then apply it.
-pause: _install
-    npx tsx src/cli.ts pause
+# Deploy a SAFI wallet from a config file (humans, threshold, agent, policy).
+deploy config: _install
+    npx tsx src/cli.ts deploy {{config}}
 
-# Unpause the protocol: propose pause_protocol = false, then apply it.
-unpause: _install
-    npx tsx src/cli.ts unpause
+# Add <ada> to the wallet.
+deposit ada: _install
+    npx tsx src/cli.ts deposit {{ada}}
 
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
+# The agent pays <ada> to <address>. The chain refuses anything outside policy.
+pay address ada: _install
+    npx tsx src/cli.ts pay {{address}} {{ada}}
 
-# Redeem the gift card produced by the create transaction <txhash>. Fails while
-# the protocol is paused.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# Propose a new policy (SIGNERS picks the humans, default HUMAN_1,HUMAN_2).
+propose policy: _install
+    npx tsx src/cli.ts propose {{policy}}
+
+# Apply a pending change once its wait is over.
+apply: _install
+    npx tsx src/cli.ts apply
+
+# Rewrite the wallet's permissions to match the applied policy.
+update: _install
+    npx tsx src/cli.ts update
+
+# Kill switch: the humans close the wallet and send everything to recovery.
+close: _install
+    npx tsx src/cli.ts close
 
 clean:
     @rm -rf node_modules dist
