@@ -53,6 +53,7 @@ import {
   type MembersConfig,
 } from "./datums.js";
 import {
+  type TokenLimit,
   type PolicyConfig,
   policyApprovalData,
   policyScripts,
@@ -88,6 +89,9 @@ export const PROPOSE_TTL_MS = 180_000;
  */
 export const DEFAULT_SPEND_FEE = 600_000n;
 
+/** Added to the fee per delegated script beyond the three lovelace ones. */
+export const EXTRA_SCRIPT_FEE = 150_000n;
+
 /** Lovelace locked with each Settings NFT (its datum needs more than the default). */
 export const SETTINGS_MIN_LOVELACE = 3_000_000n;
 
@@ -118,6 +122,10 @@ export type SafiState = {
       /** End of that period (POSIX ms). */
       periodEnd: number;
     } | null;
+    /** Native tokens held, by unit (policy id + hex name), wallet NFT excluded. */
+    tokens: Record<string, bigint>;
+    /** One budget per token of the enforced policy, in units. */
+    tokenBudgets: (TokenLimit & { unit: string; spent: number; periodEnd: number })[];
   } | null;
   members: DecodedSettings<MembersConfig> | null;
   policy: (DecodedSettings<Approval> & {
@@ -288,17 +296,25 @@ export class Safi {
       const datum = decodeWalletDatum(walletUtxo.output.plutusData!);
       const policyIndex = this.policyIndexOf(datum.spenders.map((s) => s.scriptHash));
       let budget = null;
+      const tokenBudgets: NonNullable<SafiState["wallet"]>["tokenBudgets"] = [];
       if (policyIndex >= 0) {
         const config = this.deployment.policies[policyIndex]!;
         const scripts = this.policyScripts(policyIndex);
-        const entry = datum.spenders.find((s) => s.scriptHash === scripts.hashes[1]);
-        const state = entry ? decodePeriodState(entry.data) : { period: 0, accSpend: 0 };
         const end = periodEnd(time, config.intervalMs);
-        budget = {
-          maxSpend: config.maxSpend,
-          spent: state.period === end ? state.accSpend : 0,
-          periodEnd: end,
+        const spentIn = (hash: string) => {
+          const entry = datum.spenders.find((s) => s.scriptHash === hash);
+          const state = entry ? decodePeriodState(entry.data) : { period: 0, accSpend: 0 };
+          return state.period === end ? state.accSpend : 0;
         };
+        budget = { maxSpend: config.maxSpend, spent: spentIn(scripts.hashes[1]!), periodEnd: end };
+        for (const token of config.tokens ?? []) {
+          const unit = token.policyId + token.assetName;
+          tokenBudgets.push({ ...token, unit, spent: spentIn(scripts.tokenLimitHash[unit]!), periodEnd: end });
+        }
+      }
+      const tokens: Record<string, bigint> = {};
+      for (const a of walletUtxo.output.amount) {
+        if (a.unit !== "lovelace" && a.unit !== this.scripts.wallet.unit) tokens[a.unit] = BigInt(a.quantity);
       }
       wallet = {
         utxo: walletUtxo,
@@ -306,6 +322,8 @@ export class Safi {
         lovelace: lovelaceOf(walletUtxo),
         policyIndex,
         budget,
+        tokens,
+        tokenBudgets,
       };
     }
     const members = membersUtxo
@@ -448,23 +466,25 @@ export class Safi {
 
   private initialDatum(scripts: PolicyScripts): WalletDatum {
     return {
-      spenders: scripts.hashes.map((scriptHash, i) => ({
+      spenders: scripts.hashes.map((scriptHash) => ({
         scriptHash,
-        data: i === 1 ? spendingPeriodStateToData({ period: 0, accSpend: 0 }) : 0,
+        data: scripts.stateful.includes(scriptHash)
+          ? spendingPeriodStateToData({ period: 0, accSpend: 0 })
+          : 0,
       })),
       depositors: [],
     };
   }
 
   /** Add funds to the wallet (it has no depositor scripts: anyone may). */
-  async depositTx(payer: TxWallet, lovelace: bigint): Promise<BuiltTx> {
+  async depositTx(payer: TxWallet, lovelace: bigint, tokens: Asset[] = []): Promise<BuiltTx> {
     const walletUtxo = await this.requireUtxo(this.walletUtxo(), "Wallet");
     const datum = decodeWalletDatum(walletUtxo.output.plutusData!);
     const parts = walletDepositParts({
       script: this.scripts.wallet.script,
       walletUtxo,
-      datum: this.reencode(datum.spenders, null),
-      deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
+      datum: this.reencode(datum.spenders, []),
+      deposit: [{ unit: "lovelace", quantity: lovelace.toString() }, ...tokens],
     });
     return this.builder.build(parts, { payer, ...this.keepSeeds() });
   }
@@ -475,11 +495,12 @@ export class Safi {
    */
   private reencode(
     entries: { scriptHash: string; data: unknown }[],
-    period: { hash: string; period: number; accSpend: number } | null,
+    updates: { hash: string; period: number; accSpend: number }[],
   ): WalletDatum {
     return {
       spenders: entries.map((e) => {
-        if (period && e.scriptHash === period.hash) {
+        const period = updates.find((u) => u.hash === e.scriptHash);
+        if (period) {
           return {
             scriptHash: e.scriptHash,
             data: spendingPeriodStateToData({ period: period.period, accSpend: period.accSpend }),
@@ -512,10 +533,11 @@ export class Safi {
     agentKeyHash: string;
     to: string;
     lovelace: bigint;
+    /** Native tokens to send along, e.g. a stablecoin. */
+    tokens?: Asset[];
     fee?: bigint;
     now?: number;
   }): Promise<BuiltTx> {
-    const fee = p.fee ?? DEFAULT_SPEND_FEE;
     const walletUtxo = await this.requireUtxo(this.walletUtxo(), "Wallet");
     const membersUtxo = await this.requireUtxo(this.settingsUtxo(this.scripts.members), "Members Settings");
     const datum = decodeWalletDatum(walletUtxo.output.plutusData!);
@@ -523,20 +545,40 @@ export class Safi {
     if (index < 0) throw new Error("The wallet enforces a policy this deployment file does not know");
     const config = this.deployment.policies[index]!;
     const scripts = this.policyScripts(index);
+    // Each delegated script past the first three adds to the size and budget.
+    const fee = p.fee ?? DEFAULT_SPEND_FEE + EXTRA_SCRIPT_FEE * BigInt(scripts.all.length - 3);
 
     const from = slotStart(this.builder, p.now ?? (await chainTime(this.provider)));
     const end = periodEnd(from, config.intervalMs);
     const until = Math.min(from + PAY_TTL_MS, end);
-    const entry = datum.spenders.find((s) => s.scriptHash === scripts.hashes[1]);
-    const state = entry ? decodePeriodState(entry.data) : { period: 0, accSpend: 0 };
-    const spent = Number(p.lovelace + fee);
-    const accSpend = state.period === end ? state.accSpend + spent : spent;
+    // Every stateful script moves to this period: the lovelace budget by the
+    // ADA and fee leaving, each token budget by its token leaving (often 0).
+    const sending = new Map((p.tokens ?? []).map((t) => [t.unit, BigInt(t.quantity)]));
+    const outflow = (hash: string): number => {
+      if (hash === scripts.hashes[1]) return Number(p.lovelace + fee);
+      const unit = Object.keys(scripts.tokenLimitHash).find((u) => scripts.tokenLimitHash[u] === hash);
+      return Number(sending.get(unit ?? "") ?? 0n);
+    };
+    const updates = scripts.stateful.map((hash) => {
+      const entry = datum.spenders.find((s) => s.scriptHash === hash);
+      const state = entry ? decodePeriodState(entry.data) : { period: 0, accSpend: 0 };
+      const spent = outflow(hash);
+      return { hash, period: end, accSpend: state.period === end ? state.accSpend + spent : spent };
+    });
 
     const held = lovelaceOf(walletUtxo);
     const change: Asset[] = [
       { unit: "lovelace", quantity: (held - p.lovelace - fee).toString() },
       { unit: this.scripts.wallet.unit, quantity: "1" },
     ];
+    for (const a of walletUtxo.output.amount) {
+      if (a.unit === "lovelace" || a.unit === this.scripts.wallet.unit) continue;
+      const left = BigInt(a.quantity) - (sending.get(a.unit) ?? 0n);
+      if (left < 0n) throw new Error(`The wallet holds only ${a.quantity} of ${a.unit}`);
+      if (left > 0n) change.push({ unit: a.unit, quantity: left.toString() });
+    }
+    const paid: Record<string, bigint> = { lovelace: p.lovelace };
+    for (const [unit, quantity] of sending) paid[unit] = quantity;
     // The library's walletSpendParts, with scripts by reference.
     const parts: PartEntry[] = [
       guard.pubKey({ keyHash: p.agentKeyHash }),
@@ -548,7 +590,7 @@ export class Safi {
         redeemer: { data: walletSpendRedeemer() },
       }),
       referenceInput({ utxo: membersUtxo }),
-      output({ address: p.to, value: { lovelace: p.lovelace } }),
+      output({ address: p.to, value: paid }),
       output({
         label: "wallet",
         address: walletUtxo.output.address,
@@ -556,7 +598,7 @@ export class Safi {
         datum: {
           type: "inline",
           data: walletDatumToData(
-            this.reencode(datum.spenders, { hash: scripts.hashes[1]!, period: end, accSpend }),
+            this.reencode(datum.spenders, updates),
           ),
         },
       }),
@@ -680,14 +722,16 @@ export class Safi {
 
     const kept = (hash: string) => oldScripts.hashes.includes(hash);
     const newDatum: WalletDatum = {
-      spenders: newScripts.hashes.map((scriptHash, i) => {
+      spenders: newScripts.hashes.map((scriptHash) => {
         if (kept(scriptHash)) {
           const old = oldDatum.spenders.find((s) => s.scriptHash === scriptHash)!;
-          return this.reencode([old], null).spenders[0]!;
+          return this.reencode([old], []).spenders[0]!;
         }
         return {
           scriptHash,
-          data: i === 1 ? spendingPeriodStateToData({ period: 0, accSpend: 0 }) : 0,
+          data: newScripts.stateful.includes(scriptHash)
+            ? spendingPeriodStateToData({ period: 0, accSpend: 0 })
+            : 0,
         };
       }),
       depositors: [],
@@ -747,7 +791,7 @@ export class Safi {
         this.quorumParts(p.signers),
         output({
           address: p.to ?? this.deployment.recovery,
-          value: { lovelace: state.wallet.lovelace },
+          value: { lovelace: state.wallet.lovelace, ...state.wallet.tokens },
         }),
       ],
       { payer: p.payer },

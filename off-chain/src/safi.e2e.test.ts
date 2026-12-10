@@ -18,6 +18,7 @@ import {
 } from "./node.js";
 import { Safi } from "./safi.js";
 import type { PolicyConfig, SafiDeployment } from "./scripts.js";
+import { mintTusd, tusdLimit } from "./tusd.js";
 
 // End-to-end tests on a local Yaci devnet with real transactions. They run from
 // `just test` (devnet/scripts/devnet-test.sh starts a throwaway devnet and sets
@@ -99,6 +100,14 @@ async function rejected(
   const order = [...(by.withdrawals ?? [by.script])].sort();
   const index = Number(/Reward\[(\d+)\] failed/.exec(message)?.[1] ?? -1);
   expect(order[index], `failed withdrawal: ${message.slice(0, 200)}`).toBe(by.script);
+}
+
+async function unitAt(address: string, unit: string): Promise<bigint> {
+  const utxos = await provider.fetchAddressUTxOs(address);
+  return utxos.reduce(
+    (sum, u) => sum + BigInt(u.output.amount.find((a) => a.unit === unit)?.quantity ?? "0"),
+    0n,
+  );
 }
 
 async function lovelaceAt(address: string): Promise<bigint> {
@@ -186,6 +195,22 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
     STEP,
   );
 
+  it(
+    "mints a test stablecoin and deposits 1,000 tUSD into the wallet",
+    async () => {
+      const issuer = humans[0]!;
+      const tusd = tusdLimit(keys.humans[0]!, 300);
+      const unit = tusd.policyId + tusd.assetName;
+      await waitForTx(provider, await mintTusd({ provider, issuer, issuerKeyHash: keys.humans[0]!, amount: 5_000 }));
+      await submit(
+        await safi.depositTx(issuer, 2n * ADA, [{ unit, quantity: String(1_000n * 1_000_000n) }]),
+        [issuer],
+      );
+      expect((await safi.state()).wallet?.tokens[unit]).toBe(1_000_000_000n);
+    },
+    STEP,
+  );
+
   it("A1: rejects a payment to an address outside the list", async () => {
     await rejected(safi.payTx({ agent, agentKeyHash: keys.agent, to: attacker, lovelace: 20n * ADA }),
       { script: safi.policyScripts(0).hashes[0]!, withdrawals: safi.policyScripts(0).hashes },
@@ -256,10 +281,17 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       const proposed = await safi.proposePolicyTx({
         payer: humans[0]!,
         signers: keys.humans.slice(0, 2),
-        policy: policy([providers[0]!, providers[1]!, providers[2]!]),
+        policy: {
+          ...policy([providers[0]!, providers[1]!, providers[2]!]),
+          tokens: [tusdLimit(keys.humans[0]!, 300)],
+        },
       });
       await submit(proposed.built, humans.slice(0, 2));
       applyAfter = proposed.applyAfter;
+      // The new policy's scripts go on chain as references before it applies.
+      for (const { built, scripts } of await safi.publishRefScriptsTxs(humans[0]!, proposed.index)) {
+        safi.recordRefScripts(await submit(built, [humans[0]!]), scripts);
+      }
       const state = await safi.state();
       expect(state.policy?.nextIndex).toBe(proposed.index);
       expect(state.policy?.nextApply).toBe(applyAfter);
@@ -307,6 +339,38 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
     STEP,
   );
 
+  it(
+    "pays tUSD within its budget; refuses A19 (over budget) and A21 (to the attacker)",
+    async () => {
+      const index = (await safi.state()).wallet!.policyIndex;
+      const scripts = safi.policyScripts(index);
+      const tusd = safi.deployment.policies[index]!.tokens![0]!;
+      const unit = tusd.policyId + tusd.assetName;
+      const tusdOut = (n: bigint) => [{ unit, quantity: String(n * 1_000_000n) }];
+
+      const before = await unitAt(providers[2]!, unit);
+      await submit(
+        await safi.payTx({ agent, agentKeyHash: keys.agent, to: providers[2]!, lovelace: 2n * ADA, tokens: tusdOut(120n) }),
+        [agent],
+      );
+      expect(await unitAt(providers[2]!, unit)).toBe(before + 120_000_000n);
+      const budget = (await safi.state()).wallet!.tokenBudgets[0]!;
+      expect(budget.spent).toBe(120_000_000);
+
+      // A19: 120 + 250 is over the 300 tUSD budget.
+      await rejected(
+        safi.payTx({ agent, agentKeyHash: keys.agent, to: providers[2]!, lovelace: 2n * ADA, tokens: tusdOut(250n) }),
+        { script: scripts.tokenLimitHash[unit]!, withdrawals: scripts.hashes },
+      );
+      // A21: tUSD to an address outside the list.
+      await rejected(
+        safi.payTx({ agent, agentKeyHash: keys.agent, to: attacker, lovelace: 2n * ADA, tokens: tusdOut(10n) }),
+        { script: scripts.hashes[0]!, withdrawals: scripts.hashes },
+      );
+    },
+    STEP,
+  );
+
   it("A15: rejects rotating the agent key without the wait", async () => {
     const newAgent = await keyHashOf(await newWallet(0));
     const proposed = await safi.proposeAgentTx({
@@ -337,6 +401,9 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
         [humans[0]!, humans[2]!],
       );
       expect(await lovelaceAt(recovery)).toBe(before + held);
+      // The stablecoin goes to recovery too.
+      const tusd = tusdLimit(keys.humans[0]!, 300);
+      expect(await unitAt(recovery, tusd.policyId + tusd.assetName)).toBe(880_000_000n);
       expect((await safi.state()).wallet).toBeNull();
     },
     STEP,

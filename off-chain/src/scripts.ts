@@ -10,6 +10,7 @@ import {
   addressToData,
   credentialToData,
   type Credential,
+  assetAllowListScript,
   feeCapScript,
   fullRecipientAllowListScript,
   lovelaceSpendingPeriodLimitScript,
@@ -32,7 +33,9 @@ import { findValidator, requireBlueprint } from "./blueprint.js";
 //   safi_admin (new)            the wallet's admin, withdraw-0
 //   smart_wallet (reused)       holds the funds; admin = safi_admin
 //   spenders (reused)           full_recipient_allow_list,
-//                               lovelace_spending_period_limit, fee_cap
+//                               lovelace_spending_period_limit, fee_cap,
+//                               and, with tokens, asset_allow_list
+//   token budgets (new)         token_spending_period_limit, one per token
 
 /** An output reference, as JSON. */
 export type TxIn = { txHash: string; outputIndex: number };
@@ -50,6 +53,25 @@ export type PolicyConfig = {
   maxSpend: number;
   /** Highest fee a wallet spend may pay, in lovelace. */
   maxFee: number;
+  /**
+   * Native tokens the agent may pay (e.g. a stablecoin), each with its own
+   * budget per period. With any, only these tokens may leave the wallet.
+   * Without, the policy is the three lovelace scripts alone.
+   */
+  tokens?: TokenLimit[];
+};
+
+/** A token the agent may pay, and how much of it per period. */
+export type TokenLimit = {
+  /** Display symbol, e.g. "tUSD". */
+  symbol: string;
+  policyId: string;
+  /** Hex asset name. */
+  assetName: string;
+  /** Decimal places for display (6 for most stablecoins). */
+  decimals: number;
+  /** Units (smallest denomination) the agent may send per period. */
+  maxSpend: number;
 };
 
 /** Everything needed to re-derive a SAFI deployment. Public data only. */
@@ -124,16 +146,50 @@ export function policyApprovalData(spenders: string[], depositors: string[] = []
   return mConStr0([spenders, depositors]);
 }
 
-/** The three delegated scripts of a policy, in the order the wallet lists them. */
+/** The delegated scripts of a policy, in the order the wallet lists them. */
 export type PolicyScripts = {
   allowList: PlutusScript;
   periodLimit: PlutusScript;
   feeCap: PlutusScript;
-  /** [allowList, periodLimit, feeCap] */
+  /** Only with tokens: which tokens may leave the wallet. */
+  assetList: PlutusScript | null;
+  /** One budget per token, in `PolicyConfig.tokens` order. */
+  tokenLimits: PlutusScript[];
+  /** [allowList, periodLimit, feeCap, assetList?, ...tokenLimits] */
   all: PlutusScript[];
   /** Their hashes, in the same order: the `PolicyApproval.spenders`. */
   hashes: string[];
+  /** Hashes of the scripts that keep a `SpendingPeriodState`. */
+  stateful: string[];
+  /** Hash of each token's budget script, by token unit (policy + name). */
+  tokenLimitHash: Record<string, string>;
 };
+
+/**
+ * `token_spending_period_limit(wallet, wallet_token_name, policy, asset_name,
+ * interval, max_spend)`, SAFI's per-period budget for one token.
+ */
+export function tokenSpendingPeriodLimitScript(p: {
+  wallet: Credential;
+  token: TokenLimit;
+  intervalMs: number;
+}): PlutusScript {
+  const code = findValidator(requireBlueprint(), "token_spending_period_limit.withdraw");
+  return plutusV3(
+    applyParamsToScript(
+      code,
+      [
+        credentialToData(p.wallet),
+        WALLET_TOKEN_NAME,
+        p.token.policyId,
+        p.token.assetName,
+        p.intervalMs,
+        p.token.maxSpend,
+      ] as Data[],
+      "Mesh",
+    ),
+  );
+}
 
 export function policyScripts(walletHash: string, policy: PolicyConfig): PolicyScripts {
   const wallet: Credential = { kind: "script", hash: walletHash };
@@ -145,8 +201,27 @@ export function policyScripts(walletHash: string, policy: PolicyConfig): PolicyS
     maxSpend: policy.maxSpend,
   });
   const feeCap = feeCapScript({ ...base, maxFee: policy.maxFee });
-  const all = [allowList, periodLimit, feeCap];
-  return { allowList, periodLimit, feeCap, all, hashes: all.map(scriptHash) };
+  const tokens = policy.tokens ?? [];
+  const assetList = tokens.length
+    ? assetAllowListScript({ ...base, allowed: tokens.map((t) => [t.policyId, [t.assetName]]) })
+    : null;
+  const tokenLimits = tokens.map((token) =>
+    tokenSpendingPeriodLimitScript({ wallet, token, intervalMs: policy.intervalMs }),
+  );
+  const all = [allowList, periodLimit, feeCap, ...(assetList ? [assetList] : []), ...tokenLimits];
+  const hashes = all.map(scriptHash);
+  const limitHashes = tokenLimits.map(scriptHash);
+  return {
+    allowList,
+    periodLimit,
+    feeCap,
+    assetList,
+    tokenLimits,
+    all,
+    hashes,
+    stateful: [hashes[1]!, ...limitHashes],
+    tokenLimitHash: Object.fromEntries(tokens.map((t, i) => [t.policyId + t.assetName, limitHashes[i]!])),
+  };
 }
 
 /** A Settings instance: its script, NFT policy and address. */
