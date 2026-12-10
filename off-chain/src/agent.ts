@@ -19,7 +19,7 @@ import type { TokenLimit } from "./scripts.js";
 const ADA = 1_000_000;
 
 /** ADA that travels with a token payment (every output needs some). */
-const TOKEN_PAYMENT_ADA = 2;
+export const TOKEN_PAYMENT_ADA = 2;
 
 export type Invoice = {
   id: string;

@@ -16,6 +16,7 @@ import {
   walletFromMnemonic,
 } from "./node.js";
 import { Safi } from "./safi.js";
+import { describe, plans, runTrial } from "./tryit.js";
 
 // The SAFI panel: a page over one deployment. It reads the chain through the
 // provider in .env (a devnet, Koios, Blockfrost or Demeter) and the agent's
@@ -25,6 +26,14 @@ import { Safi } from "./safi.js";
 // is launched and the mnemonic of PANEL_PAUSER (default HUMAN_1) is in
 // .env.local, and it answers only requests from this machine. A production
 // panel would have the human sign in their own wallet instead.
+//
+// "Try the attack" builds the payment a compromised agent would make for each
+// prompt injection and has the chain evaluate it, without signing or
+// submitting anything (see tryit.ts).
+//
+// PANEL_PUBLIC=1 serves it to anyone: no pause button, no attempt log, and a
+// rate limit on the trials. It needs no key; with PROVIDER=koios, not even a
+// provider key.
 //
 //   npx tsx src/panel.ts            # http://localhost:5173
 
@@ -40,6 +49,44 @@ const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
 // error in the page instead of stopping the server.
 let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
 const PAUSER = (process.env.PANEL_PAUSER ?? "HUMAN_1") as Role;
+const PUBLIC = process.env.PANEL_PUBLIC === "1";
+
+async function openSafi(): Promise<Safi> {
+  const deployment = loadDeployment(path);
+  if (!deployment) throw new Error("No deployment");
+  network ??= await resolveNetwork(env, provider);
+  return new Safi({ provider, network, deployment });
+}
+
+// At most TRIALS_PER_MINUTE trials per visitor, and one at a time overall:
+// each trial costs a few provider requests.
+const TRIALS_PER_MINUTE = 12;
+const recent = new Map<string, number[]>();
+let busy: Promise<unknown> = Promise.resolve();
+
+function allowTrial(ip: string): boolean {
+  const now = Date.now();
+  const times = (recent.get(ip) ?? []).filter((t) => now - t < 60_000);
+  if (times.length >= TRIALS_PER_MINUTE) return false;
+  times.push(now);
+  recent.set(ip, times);
+  return true;
+}
+
+async function readBody(req: import("node:http").IncomingMessage): Promise<string> {
+  let body = "";
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 1_000) throw new Error("Request too large");
+  }
+  return body;
+}
+
+function visitor(req: import("node:http").IncomingMessage): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+  return first || req.socket.remoteAddress || "";
+}
 
 function explorer(): string | null {
   if (networkName === "devnet") return null;
@@ -81,9 +128,10 @@ async function snapshot() {
       nextApply: s.policy.nextApply,
     },
     pause: s.pause,
-    canPause: Boolean(deployment.pause && env.mnemonics[PAUSER]),
+    canPause: !PUBLIC && Boolean(deployment.pause && env.mnemonics[PAUSER]),
     pauser: PAUSER,
-    attempts: readAttempts(ATTEMPT_LOG).reverse().slice(0, 50),
+    public: PUBLIC,
+    attempts: PUBLIC ? [] : readAttempts(ATTEMPT_LOG).reverse().slice(0, 50),
   };
 }
 
@@ -95,9 +143,35 @@ createServer(async (req, res) => {
       res.end(body);
       return;
     }
+    if (req.url === "/api/trials") {
+      const safi = await openSafi();
+      const body = JSON.stringify(describe(await plans(safi, env.networkId)));
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(body);
+      return;
+    }
+    if (req.url === "/api/try" && req.method === "POST") {
+      const { id } = JSON.parse(await readBody(req)) as { id?: string };
+      if (!allowTrial(visitor(req))) {
+        res.writeHead(429, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Too many trials; try again in a minute" }));
+        return;
+      }
+      const run = busy.then(async () => {
+        const safi = await openSafi();
+        const plan = (await plans(safi, env.networkId)).find((p) => p.id === id);
+        if (!plan) throw new Error("No such trial");
+        return runTrial(safi, plan, process.env.SAFI_TRY_PAYER || safi.deployment.recovery);
+      });
+      busy = run.catch(() => undefined);
+      const result = await run;
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(result));
+      return;
+    }
     if (req.url === "/api/pause" && req.method === "POST") {
       const remote = req.socket.remoteAddress ?? "";
-      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) {
+      if (PUBLIC || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(remote)) {
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "Pausing from the panel works only on this machine" }));
         return;
@@ -127,5 +201,5 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({ error: String((error as Error)?.message ?? error) }));
   }
 }).listen(PORT, () => {
-  console.log(`SAFI panel on http://localhost:${PORT} (${networkName}, ${env.provider.kind})`);
+  console.log(`SAFI panel on http://localhost:${PORT} (${networkName}, ${env.provider.kind}${PUBLIC ? ", public" : ""})`);
 });

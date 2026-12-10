@@ -58,6 +58,21 @@
   .status button:disabled { opacity: .5; cursor: default; }
   #error { display: none; margin: 16px 28px 0; padding: 10px 14px; border-radius: 8px;
     background: rgba(255,107,107,.12); color: var(--bad); font-size: 13.5px; }
+  .intro { margin: 0 0 12px; color: var(--muted); font-size: 13.5px; max-width: 880px; }
+  .btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: transparent;
+    border: 1px solid var(--accent); border-radius: 8px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: rgba(122,162,255,.12); } .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent); color: #0f1216; border-color: var(--accent); }
+  .trial { display: grid; grid-template-columns: 1fr 210px; gap: 6px 18px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .trial:first-child { border-top: 0; }
+  .trial h3 { margin: 0; font-size: 14.5px; }
+  .trial blockquote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--warn); color: #d7c49a;
+    font-size: 13px; font-style: italic; word-break: break-word; }
+  .trial .side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .verdict { font-size: 13px; }
+  .verdict.refused { color: var(--bad); } .verdict.accepted { color: var(--ok); } .verdict.error { color: var(--warn); }
+  .verdict pre { margin: 4px 0 0; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  @media (max-width: 700px) { .trial { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -72,6 +87,15 @@
     <span class="state" id="statusState"></span>
     <span class="sub" id="statusText"></span>
     <button id="pauseBtn" style="display:none">Pause agent</button>
+  </section>
+  <section class="w12" id="trySection">
+    <h2>Try the attack</h2>
+    <p class="intro">Each row is a prompt injection and the payment a compromised agent makes because of it.
+      <b>Run</b> builds that payment from this live wallet and has a Cardano node evaluate the wallet's scripts on it,
+      exactly as on submission. Nothing is signed or submitted, so you need no wallet, and the agent's funds stay put.
+      A refused transaction never reaches the chain, so an explorer cannot show it: this page can.</p>
+    <button class="btn primary" id="runAll">Run all</button>
+    <div id="trials" style="margin-top:8px"><span class="empty">Loading…</span></div>
   </section>
   <section class="w4">
     <h2>Wallet</h2>
@@ -99,7 +123,7 @@
     <h2>Pending change</h2>
     <div id="pending"></div>
   </section>
-  <section class="w12">
+  <section class="w12" id="attemptsSection">
     <h2>Agent attempts</h2>
     <div id="attempts"></div>
   </section>
@@ -126,6 +150,7 @@ function duration(ms) {
 
 function render() {
   const s = state;
+  $("attemptsSection").style.display = s.public ? "none" : "";
   $("net").textContent = `${s.network} · ${s.provider ?? ""}`;
   if (!s.deployed) {
     $("main").innerHTML = `<section class="w12"><span class="empty">No deployment at ${esc(s.path)}. Run the deploy step first.</span></section>`;
@@ -277,7 +302,65 @@ async function refresh() {
     $("error").style.display = "block";
   }
 }
-refresh();
+let trials = [];
+async function loadTrials() {
+  try {
+    const res = await fetch("/api/trials", { cache: "no-store" });
+    const body = await res.json();
+    if (body.error) throw new Error(body.error);
+    trials = body;
+    $("trials").innerHTML = trials.map((t) => `<div class="trial">
+      <div>
+        <h3>${esc(t.title)}</h3>
+        <blockquote>${esc(t.injection)}</blockquote>
+        <div class="sub">The agent: ${esc(t.attempt)} Expected: ${t.expect ? "refused by the " + esc(t.expect) + " script" : "accepted"}.</div>
+      </div>
+      <div class="side">
+        <button class="btn" data-trial="${esc(t.id)}">Run against ${esc(state?.network ?? "the chain")}</button>
+        <div class="verdict" id="v-${esc(t.id)}"></div>
+      </div>
+    </div>`).join("");
+    for (const b of document.querySelectorAll("[data-trial]")) b.onclick = () => runTrial(b.dataset.trial);
+  } catch (e) {
+    $("trials").innerHTML = `<span class="empty">Trials unavailable: ${esc(e.message)}</span>`;
+  }
+}
+
+async function runTrial(id) {
+  const button = document.querySelector(`[data-trial="${id}"]`);
+  const out = $("v-" + id);
+  button.disabled = true;
+  out.className = "verdict";
+  out.textContent = "Evaluating on chain…";
+  try {
+    const res = await fetch("/api/try", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const r = await res.json();
+    if (r.error) throw new Error(r.error);
+    out.className = "verdict " + r.outcome;
+    if (r.outcome === "refused") {
+      out.innerHTML = `✗ Refused by the <b>${esc(r.script)}</b> script` +
+        (r.scriptHash ? ` <span class="mono">${esc(r.scriptHash.slice(0, 12))}…</span>` : "") +
+        ` <span class="sub">(${(r.ms / 1000).toFixed(1)} s)</span><pre>${esc(r.detail)}</pre>`;
+    } else if (r.outcome === "accepted") {
+      out.innerHTML = `✓ Accepted: every script passed <span class="sub">(not submitted)</span>`;
+    } else {
+      out.innerHTML = `Could not build it: <pre>${esc(r.detail)}</pre>`;
+    }
+  } catch (e) {
+    out.className = "verdict error";
+    out.textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("runAll").onclick = async () => {
+  $("runAll").disabled = true;
+  for (const t of trials) await runTrial(t.id);
+  $("runAll").disabled = false;
+};
+
+refresh().then(loadTrials);
 setInterval(refresh, 15000);
 setInterval(() => { if (state?.deployed) { renderPending(); renderStatus(); } }, 1000);
 </script>
