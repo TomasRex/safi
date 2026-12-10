@@ -1,0 +1,41 @@
+# SAFI threat model
+
+The agent is assumed compromised: a prompt injection, a malicious invoice or a
+stolen server can make it sign anything. One human key may also be stolen. SAFI
+holds if the chain refuses every transaction below. Each attack has a unit test
+in `on-chain/validators/` (the `aiken check` suite) and, where marked **e2e**,
+a transaction submitted to a Yaci devnet in `off-chain/src/safi.e2e.test.ts`,
+whose rejection is checked against the script that must refuse it.
+
+| # | Attack | Refused by | Tests |
+|---|---|---|---|
+| A1 | Pay an address outside the provider list, alone or split with an honest output | `full_recipient_allow_list` | `a1_*`, e2e |
+| A2 | Pay an approved payment key with the attacker's stake key | `full_recipient_allow_list` (full address) | `a2_*` |
+| A3 | Exceed the period budget in one payment, across payments, or by understating the new state | `lovelace_spending_period_limit` | `a3_*`, e2e |
+| A4 | A validity interval across two periods, to charge the older one | `lovelace_spending_period_limit` | `a4_*` |
+| A5 | Charge a period that is already over | `lovelace_spending_period_limit` | `a5_*` |
+| A6 | Burn funds through an inflated fee | `fee_cap` | `a6_*`, e2e |
+| A7 | Move lovelace out as a certificate deposit or a treasury donation | `full_recipient_allow_list` | `a7_*` |
+| A8 | Drop a spender from the wallet during a spend, or skip its withdraw-0 | smart wallet `Spend` | `a8_*` |
+| A9 | The agent rewrites the wallet's permissions | `safi_admin` (the agent's key is not the admin) | `a9_*`, e2e |
+| A10 | Update the wallet to a policy the humans never approved (other keys, a dropped spender, an extra depositor) | `safi_admin` | `a10_*` |
+| A11 | Prove approval with a fake Settings UTxO, or none | `safi_admin` (Settings found by its NFT) | `a11_*` |
+| A12 | Update the wallet while a change is pending, even to the current policy | `safi_admin` (`next == None`) | `a12_*`, e2e |
+| A13 | One human proposes a change alone | `human_quorum` | `a13_*`, e2e |
+| A14 | Apply a change before its waiting period ends | Settings (`next_apply`) | `a14_*`, e2e |
+| A15 | Rotate the agent key with no wait | Settings of the members | `a15_*`, e2e |
+| A16 | One human, or no quorum at all, closes the wallet | `human_quorum`, `safi_admin` | `a16_*` |
+| A17 | Close the wallet to another address, or skim part of the funds | `safi_admin` (recovery fixed at deployment) | `a17_*`, e2e |
+| A18 | Park funds at the wallet address without the NFT | smart wallet `Spend` | `a18_*` |
+
+## What SAFI does not cover
+
+- **Paying an approved provider for nothing.** The agent can still waste the
+  period budget on approved providers. The budget bounds that loss; the
+  attempt log makes it visible.
+- **Two stolen human keys.** The quorum is the root of trust. The waiting
+  period gives the third human time to close the wallet before a malicious
+  change applies.
+- **Denial of service.** A compromised agent can stop paying. Funds stay safe.
+- **The libraries.** contracts-library is pre-release and not audited; SAFI
+  pins v0.2.0 on both sides.
