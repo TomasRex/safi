@@ -160,6 +160,14 @@ function addresses(safi: Safi) {
     fullRecipientAllowList: policy.hashes[0],
     lovelaceSpendingPeriodLimit: policy.hashes[1],
     feeCap: policy.hashes[2],
+    ...(policy.assetList ? { assetAllowList: policy.hashes[3] } : {}),
+    ...Object.fromEntries(
+      (safi.deployment.policies[0]!.tokens ?? []).map((t) => [
+        `${t.symbol}SpendingPeriodLimit`,
+        policy.tokenLimitHash[t.policyId + t.assetName],
+      ]),
+    ),
+    ...Object.fromEntries((safi.deployment.policies[0]!.tokens ?? []).map((t) => [`${t.symbol}Policy`, t.policyId])),
   };
 }
 
@@ -210,6 +218,13 @@ async function main() {
     case undefined:
     case "status":
       return status(ctx);
+    case "addresses": {
+      // Refresh the public addresses and hashes stored in the deployment file.
+      const safi = await safiFor(ctx);
+      saveDeployment(safi.deployment, ctx.path, { addresses: addresses(safi) });
+      printAddresses(safi);
+      return;
+    }
     case "keys": {
       for (const role of ["AGENT", "HUMAN_1", "HUMAN_2", "HUMAN_3"] as Role[]) {
         if (!ctx.env.mnemonics[role]) continue;
