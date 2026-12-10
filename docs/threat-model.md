@@ -46,9 +46,11 @@ that ADA still counts against the lovelace budget.
 - **Paying an approved provider for nothing.** The agent can still waste the
   period budget on approved providers. The budget bounds that loss; the
   attempt log makes it visible.
-- **Two stolen human keys.** The quorum is the root of trust. The waiting
-  period gives the third human time to close the wallet before a malicious
-  change applies.
+- **Two stolen human keys.** The quorum is the root of trust, and two keys
+  are the quorum. The waiting period makes a malicious change public before
+  it applies, and the third human can pause the agent alone, at once. But
+  closing the wallet takes two signatures, so the third human cannot close it
+  alone, and the attacker's quorum can resume the agent after the wait.
 - **Denial of service.** A compromised agent can stop paying. Funds stay safe.
   One stolen human key can also keep the agent paused (pausing again cancels
   a resume); that stops payments but moves no funds, and the quorum can still

@@ -105,8 +105,11 @@ listed below.
   makes every payment more expensive. Either way payments stop, but no funds
   move, and the quorum can still close the wallet.
 - **Two stolen human keys** control the wallet: the quorum is the root of
-  trust. The waiting period gives the third human time to close the wallet
-  before a malicious change applies.
+  trust, and two keys are the quorum. The waiting period makes a malicious
+  change public before it applies, and the third human can pause the agent
+  alone, at once. Closing takes two signatures, though, so the third human
+  cannot close the wallet alone, and the attacker's quorum can resume the
+  agent after the wait.
 - **Net flow, not gross.** Like the library's lovelace budget, the token
   budget counts what leaves minus what comes back in the same transaction.
   An agent that adds its own funds can send that much more. The wallet's
