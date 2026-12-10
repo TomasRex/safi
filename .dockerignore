@@ -1,0 +1,10 @@
+**/node_modules
+**/.env.local
+off-chain/.env
+off-chain/logs
+off-chain/scratch
+on-chain/build
+on-chain/plutus.json
+blueprint/plutus.json
+prosper-main
+.git

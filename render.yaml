@@ -1,0 +1,8 @@
+# Render blueprint for the public SAFI panel (free web service, Docker).
+services:
+  - type: web
+    name: safi-panel
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
