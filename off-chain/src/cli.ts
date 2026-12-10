@@ -132,7 +132,8 @@ async function deploy(ctx: Ctx, configPath: string) {
   const { wallets, keys } = await signers(ctx);
   const cosigners = [payer, ...wallets.filter((w, i) => keys[i] !== humanKeys[0])];
   const twoKeys = [humanKeys[0]!, keys.find((k) => k !== humanKeys[0])!];
-  await send(ctx, "register auth scripts", await safi.registerAuthTx(payer), [payer]);
+  const registration = await safi.registerAuthTx(payer);
+  if (registration) await send(ctx, "register auth scripts", registration, [payer]);
   for (const { built, scripts } of await safi.publishRefScriptsTxs(payer)) {
     safi.recordRefScripts(await send(ctx, "reference scripts", built, [payer]), scripts);
   }
@@ -258,12 +259,12 @@ async function main() {
       throw new Error("usage: tusd mint <amount> | tusd policy <tusd per period> <out.json>");
     }
     case "pay": {
-      const [to, amount, currency = "ADA"] = args;
+      const [to, amount, currency = "ADA", memo = "manual payment"] = args;
       if (!to || !amount) throw new Error("usage: pay <address> <amount> [ADA|tUSD]");
       const safi = await safiFor(ctx);
       const agent = await wallet(ctx, "AGENT");
       const desk = new PaymentDesk(safi, agent, await keyHashOf(agent), ATTEMPT_LOG);
-      const attempt = await desk.pay(to, Number(amount), currency, "manual payment");
+      const attempt = await desk.pay(to, Number(amount), currency, memo);
       console.log(
         attempt.outcome === "paid"
           ? `payment: ${attempt.txHash}`

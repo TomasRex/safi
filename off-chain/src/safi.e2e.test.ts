@@ -162,7 +162,7 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       safi = new Safi({ provider, network, deployment });
       const signers = keys.humans.slice(0, 2);
 
-      await submit(await safi.registerAuthTx(h1), [h1]);
+      await submit((await safi.registerAuthTx(h1))!, [h1]);
       for (const { built, scripts } of await safi.publishRefScriptsTxs(h1)) {
         safi.recordRefScripts(await submit(built, [h1]), scripts);
       }

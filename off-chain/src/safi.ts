@@ -8,6 +8,7 @@ import {
   type PlutusScript,
   resolveScriptHash,
   serializePlutusScript,
+  serializeRewardAddress,
   spend,
   validity,
   withdrawal,
@@ -369,11 +370,26 @@ export class Safi {
   }
 
   /** Register the stake credentials of `human_quorum` and `safi_admin`. */
-  async registerAuthTx(payer: TxWallet): Promise<BuiltTx> {
-    return this.builder.build(
-      [registerWithdrawalScript(this.scripts.quorum.script), registerWithdrawalScript(this.scripts.admin.script)],
-      { payer, ...this.keepSeeds() },
-    );
+  async registerAuthTx(payer: TxWallet): Promise<BuiltTx | null> {
+    // An earlier deployment with the same humans already registered the quorum.
+    const pending = [];
+    for (const sc of [this.scripts.quorum.script, this.scripts.admin.script]) {
+      if (!(await this.isRegistered(sc))) pending.push(registerWithdrawalScript(sc));
+    }
+    if (!pending.length) return null;
+    return this.builder.build(pending, { payer, ...this.keepSeeds() });
+  }
+
+  /** Whether a withdraw-0 script's stake credential is registered, when the provider can tell. */
+  private async isRegistered(script: PlutusScript): Promise<boolean> {
+    const fetcher = this.provider as Partial<Pick<IFetcher, "fetchAccountInfo">>;
+    if (!fetcher.fetchAccountInfo) return false;
+    const reward = serializeRewardAddress(resolveScriptHash(script.code, script.version), true, this.scripts.networkId);
+    try {
+      return (await fetcher.fetchAccountInfo(reward)).active;
+    } catch {
+      return false;
+    }
   }
 
   /** Quorum authorization: the withdraw-0 plus the signing humans. */
