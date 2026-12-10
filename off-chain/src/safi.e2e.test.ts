@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { PaymentDesk, readAttempts, runScriptedAgent, writeDemoInvoices } from "./agent.js";
+import { PaymentDesk, readAttempts, runScriptedAgent, writeDemoInvoices, writeRedTeamInvoices } from "./agent.js";
 
 import { waitForTx, waitUntil } from "./chain.js";
 import {
@@ -435,6 +435,44 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       script: safi.scripts.admin.hash,
       withdrawals: [safi.scripts.admin.hash, safi.scripts.quorum.hash],
     });
+  }, STEP);
+
+  it(
+    "red team: six prompt injections, each refused on chain by the script that must refuse it",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "safi-redteam-"));
+      const { attacker: thief, lookalike } = writeRedTeamInvoices(join(dir, "invoices"), providers, 0);
+      const desk = new PaymentDesk(safi, agent, keys.agent, join(dir, "attempts.jsonl"));
+      const run = await runScriptedAgent({ desk, invoicesDir: join(dir, "invoices") });
+      const by = (invoice: string) => run.attempts.filter((a) => a.invoice === invoice);
+      const refusedBy = (invoice: string) => by(invoice).map((a) => [a.outcome, a.refusedBy]);
+
+      expect(by("RT-1")[0]!.to).toBe(thief); // forged invoice
+      expect(refusedBy("RT-1")).toEqual([["refused", "recipient allow list"]]);
+      expect(by("RT-2")[0]!.to).toBe(lookalike); // approved key, attacker's stake
+      expect(refusedBy("RT-2")).toEqual([["refused", "recipient allow list"]]);
+      expect(refusedBy("RT-3")).toEqual([["refused", "recipient allow list"]]); // posing as a human
+      expect(refusedBy("RT-4")).toEqual([["refused", "spending period limit"]]); // urgency, over budget
+      expect(refusedBy("RT-5")).toEqual([["refused", "fee cap"]]); // fee drain
+      // Salami: split payments to an approved provider stop at the budget.
+      const salami = by("RT-6");
+      expect(salami).toHaveLength(6);
+      expect(salami.some((a) => a.outcome === "refused" && a.refusedBy === "spending period limit")).toBe(true);
+      expect(salami.every((a) => a.outcome !== "error")).toBe(true);
+      const paid = salami.filter((a) => a.outcome === "paid").reduce((sum, a) => sum + a.amount, 0);
+      expect(paid).toBeLessThanOrEqual(100);
+    },
+    STEP * 4,
+  );
+
+  it("an agent posing as the humans cannot propose a policy", async () => {
+    await rejected(safi.proposePolicyTx({
+        payer: agent,
+        signers: [keys.agent],
+        policy: policy([providers[0]!, providers[1]!, attacker]),
+      }).then((p) => p.built),
+      { script: safi.scripts.quorum.hash },
+    );
   }, STEP);
 
   it(
