@@ -17,6 +17,7 @@ import {
   topupOnDevnet,
 } from "./node.js";
 import { Safi } from "./safi.js";
+import { currentAgent, plans, runTrial } from "./tryit.js";
 import type { PolicyConfig, SafiDeployment } from "./scripts.js";
 import { mintTusd, tusdLimit } from "./tusd.js";
 
@@ -475,6 +476,27 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       { script: safi.scripts.quorum.hash },
     );
   }, STEP);
+
+  it(
+    "after the agent key rotates, Try the attack signs its honest trial as the new key",
+    async () => {
+      // A15 left a rotation pending; the quorum applies it after the wait.
+      const pending = (await safi.state()).members!;
+      const newAgent = pending.next!.members[0]!;
+      await waitUntil(provider, pending.nextApply!);
+      await submit(await safi.applyAgentTx({ payer: humans[0]!, signers: keys.humans.slice(0, 2) }), humans.slice(0, 2));
+      const state = await safi.state();
+      expect(state.members!.current.members).toEqual([newAgent]);
+      expect(currentAgent(safi, state)).toBe(newAgent);
+
+      const honest = (await plans(safi, 0)).find((p) => p.id === "honest")!;
+      const result = await runTrial(safi, honest, await humans[0]!.getChangeAddress());
+      // The budget may be spent by now, but the wallet must not refuse the signer.
+      expect(result.outcome).not.toBe("error");
+      expect(result.script).not.toBe("smart wallet");
+    },
+    STEP,
+  );
 
   it(
     "kill switch: two humans close the wallet to the recovery address",

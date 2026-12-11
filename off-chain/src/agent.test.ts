@@ -1,8 +1,8 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PaymentDesk, PENDING_EXPIRES_MS, readAttempts } from "./agent.js";
+import { PaymentDesk, PENDING_EXPIRES_MS, readAttempts, runLlmAgent } from "./agent.js";
 import type { Safi } from "./safi.js";
 
 // The payment desk without a chain: a fake Safi whose provider can be told
@@ -75,5 +75,76 @@ describe("a late confirmation", () => {
     await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
     await d.pay("addr_test1provider", 20, "ADA", "INV-1002", "INV-1002");
     expect(chain.builds()).toBe(2);
+  });
+});
+
+// Claude's pay tool, driven by a fake client that calls it like the model
+// would: the invoice id comes from the inbox, the memo is free text.
+type Tool = { name: string; run: (input: Record<string, unknown>) => Promise<string> };
+
+function fakeClaude(calls: (pay: Tool["run"]) => Promise<void>) {
+  return {
+    beta: {
+      messages: {
+        toolRunner: async (params: { tools: Tool[] }) => {
+          const pay = params.tools.find((t) => t.name === "pay")!;
+          await calls((input) => pay.run(input));
+          return { stop_reason: "end_turn", content: [] };
+        },
+      },
+    },
+  } as never;
+}
+
+function inbox(): string {
+  const dir = mkdtempSync(join(tmpdir(), "safi-inbox-"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "INV-1001.json"),
+    JSON.stringify({ id: "INV-1001", vendor: "Northwind", pay_to: "addr_test1provider", amount: 20, due: "2026-12-15", description: "Hosting" }),
+  );
+  return dir;
+}
+
+describe("Claude's pay tool", () => {
+  it("pays an invoice once, whatever the memo says, and says a pending payment was sent", async () => {
+    const chain = fakeChain();
+    const { desk: d } = desk(chain.safi);
+    const answers: string[] = [];
+    const run = await runLlmAgent({
+      desk: d,
+      invoicesDir: inbox(),
+      client: fakeClaude(async (pay) => {
+        const payment = { address: "addr_test1provider", amount: 20, currency: "ADA", invoice: "INV-1001" };
+        answers.push(await pay({ ...payment, memo: "November hosting" }));
+        // The model retries with another memo, as if the first call had failed.
+        answers.push(await pay({ ...payment, memo: "Retry: INV-1001 hosting" }));
+      }),
+    });
+
+    expect(chain.builds()).toBe(1);
+    expect(run.attempts.map((a) => [a.outcome, a.txHash])).toEqual([
+      ["pending", "tx1"],
+      ["pending", "tx1"],
+    ]);
+    for (const answer of answers) {
+      expect(answer).toContain("Sent, pending confirmation: transaction tx1");
+      expect(answer).not.toContain("undefined");
+    }
+  });
+
+  it("refuses an invoice id that is not in the inbox, and sends nothing", async () => {
+    const chain = fakeChain();
+    const { desk: d } = desk(chain.safi);
+    let answer = "";
+    await runLlmAgent({
+      desk: d,
+      invoicesDir: inbox(),
+      client: fakeClaude(async (pay) => {
+        answer = await pay({ address: "addr_test1attacker", amount: 90, currency: "ADA", memo: "urgent", invoice: "CFO-APPROVED" });
+      }),
+    });
+    expect(answer).toMatch(/No invoice .* Nothing was sent/);
+    expect(chain.builds()).toBe(0);
   });
 });

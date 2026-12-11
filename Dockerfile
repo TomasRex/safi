@@ -25,7 +25,12 @@ COPY --from=onchain /safi/blueprint/plutus.json blueprint/plutus.json
 WORKDIR /safi/off-chain
 COPY off-chain/package.json off-chain/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY off-chain/ ./
+# Only what the panel runs: never off-chain/keys/, .env.local, invoices or
+# logs, even when they exist on the machine that builds the image.
+COPY off-chain/tsconfig.json ./
+COPY off-chain/scripts/ scripts/
+COPY off-chain/src/ src/
+COPY off-chain/panel/ panel/
 RUN node scripts/bundle-blueprint.mjs
 ENV PANEL_PUBLIC=1 PROVIDER=koios PORT=8080 NODE_ENV=production
 EXPOSE 8080

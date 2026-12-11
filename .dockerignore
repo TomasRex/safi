@@ -8,3 +8,11 @@ on-chain/plutus.json
 blueprint/plutus.json
 prosper-main
 .git
+# Secrets and local demo files never enter the build context
+off-chain/keys
+**/keys/*.env
+**/*.mnemonic
+off-chain/invoices
+off-chain/dist
+**/.env.*
+!off-chain/.env.example

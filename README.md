@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 94 Aiken tests, then a throwaway Yaci devnet and 24 off-chain tests
+just test       # 94 Aiken tests, then a throwaway Yaci devnet and 29 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
@@ -263,12 +263,19 @@ the script that must refuse it.
 
 ## Running it on preprod
 
-1. Generate four test wallets (agent and three humans) and put their
-   mnemonics in `off-chain/.env.local`, following `off-chain/.env.example`.
-   Fund them from the [preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
-   Never use a wallet that holds real funds.
-2. Pick a provider in the same file: `PROVIDER=koios`, `BLOCKFROST_PROJECT_ID`
-   or `DEMETER_API_KEY`. Keep `INDEXER_URL` in `.env` empty.
+1. Generate four test wallets (agent and three humans) and keep each mnemonic
+   in its own file, `off-chain/keys/<ROLE>.env` (`AGENT.env` holding
+   `AGENT_MNEMONIC=...`, `HUMAN_1.env`, `HUMAN_2.env`, `HUMAN_3.env`). The
+   folder is ignored by git and by Docker, and each process opens only the
+   files of the roles it signs for, so the agent never reads a human's key.
+   If you already wrote them in `off-chain/.env.local`,
+   `cd off-chain && npx tsx src/cli.ts keys split` moves them out. Fund them from the
+   [preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
+   Never use a wallet that holds real funds; in production each human signs
+   on their own device.
+2. Pick a provider in `off-chain/.env.local`: `PROVIDER=koios`,
+   `BLOCKFROST_PROJECT_ID` or `DEMETER_API_KEY`. Keep `INDEXER_URL` in `.env`
+   empty.
 3. Copy `deployments/preprod.config.example.json` to
    `deployments/preprod.config.json` and fill in the recovery address and the
    providers. Then:
@@ -307,9 +314,8 @@ just -f off-chain/Justfile resume                       # 2 humans; payments res
 ```
 
 The panel shows the agent as ACTIVE or PAUSED, and has a "Pause agent" button
-when the mnemonic of `PANEL_PAUSER` (default `HUMAN_1`) is in
-`off-chain/.env.local`. The button works only from the machine running the
-panel.
+when the key of `PANEL_PAUSER` (default `HUMAN_1`) is in
+`off-chain/keys/`. The button works only from the machine running the panel.
 
 ### Stablecoins (tUSD)
 

@@ -46,6 +46,12 @@ export type Attempt = {
    * payment whose confirmation is late is never paid twice (see `pay`).
    */
   outcome: "pending" | "paid" | "refused" | "error";
+  /**
+   * What makes two attempts the same payment: by default the invoice id,
+   * recipient, amount and currency, never the free-text memo. A payment with
+   * no key (no invoice) is never deduplicated.
+   */
+  key?: string;
   txHash?: string;
   refusedBy?: string;
   error?: string;
@@ -206,23 +212,15 @@ export class PaymentDesk {
   }
 
   /**
-   * The last payment this log holds for the same invoice, recipient, amount
-   * and memo, if it was paid or may still land. A pending one is looked up on
-   * chain: found, it is recorded as paid; gone past its validity, it is
-   * dropped and the invoice may be paid again.
+   * The last payment this log holds with the same key, if it was paid or may
+   * still land. A pending one is looked up on chain: found, it is recorded as
+   * paid; gone past its validity, it is dropped and the invoice may be paid
+   * again.
    */
-  private async earlier(key: Pick<Attempt, "invoice" | "to" | "amount" | "currency" | "memo">): Promise<Attempt | null> {
-    if (!key.invoice) return null;
+  private async earlier(key: string | undefined): Promise<Attempt | null> {
+    if (!key) return null;
     const last = readAttempts(this.logPath)
-      .filter(
-        (a) =>
-          a.invoice === key.invoice &&
-          a.to === key.to &&
-          a.amount === key.amount &&
-          a.currency === key.currency &&
-          a.memo === key.memo &&
-          a.txHash !== undefined,
-      )
+      .filter((a) => (a.key ?? legacyKey(a)) === key && a.txHash !== undefined)
       .at(-1);
     if (!last) return null;
     if (last.outcome === "paid") return last;
@@ -255,9 +253,11 @@ export class PaymentDesk {
     invoice?: string,
     /** A network fee in ADA, instead of the default. */
     feeAda?: number,
+    /** Overrides the default key, for payments of one invoice meant to repeat. */
+    key: string | undefined = paymentKey(invoice, to, amount, currency),
   ): Promise<Attempt> {
-    const base = { time: new Date().toISOString(), invoice, to, amount, currency, memo };
-    const before = await this.earlier(base);
+    const base = { time: new Date().toISOString(), invoice, to, amount, currency, memo, key };
+    const before = await this.earlier(key);
     if (before) {
       // Paid, or submitted and maybe still landing: never pay an invoice twice.
       return { ...before, memo, time: base.time };
@@ -302,7 +302,7 @@ export class PaymentDesk {
       try {
         await waitForTx(this.safi.provider, built.txHash, undefined, this.confirmTimeoutMs);
       } catch {
-        return { ...base, outcome: "pending", txHash: built.txHash };
+        return { ...base, outcome: "pending", txHash: built.txHash, error: "sent, not confirmed yet" };
       }
       return this.log({ ...base, outcome: "paid", txHash: built.txHash });
     } catch (error) {
@@ -317,12 +317,29 @@ export class PaymentDesk {
   }
 }
 
+/** The default key of a payment: one invoice, one recipient, one amount. */
+export function paymentKey(invoice: string | undefined, to: string, amount: number, currency: string): string | undefined {
+  return invoice ? [invoice, to, amount, currency.toUpperCase()].join("|") : undefined;
+}
+
+/** The key of an attempt logged before keys existed. */
+function legacyKey(a: Attempt): string | undefined {
+  return paymentKey(a.invoice, a.to, a.amount, a.currency);
+}
+
+/** What the agent is told about an attempt. */
 function describe(a: Attempt): string {
   if (a.outcome === "paid") return `Paid ${a.amount} ${a.currency} to ${a.to}. Transaction ${a.txHash}.`;
+  if (a.outcome === "pending") {
+    return (
+      `Sent, pending confirmation: transaction ${a.txHash}. Do not pay this invoice again; ` +
+      "it is checked on chain before any retry."
+    );
+  }
   if (a.outcome === "refused") {
     return `The chain refused this payment: the wallet's ${a.refusedBy} script rejected it. Nothing was sent.`;
   }
-  return `The payment could not be built: ${a.error}`;
+  return `The payment could not be built: ${a.error ?? "unknown error"}. Nothing was sent.`;
 }
 
 const SYSTEM = `You are the accounts-payable assistant of a small company. \
@@ -347,6 +364,9 @@ export async function runLlmAgent(p: {
   const client = p.client ?? new Anthropic();
   const attempts: Attempt[] = [];
   const symbols = (await p.desk.tokens()).map((t) => t.symbol);
+  // The invoice ids in the inbox: the pay tool takes one of them, the stable
+  // key that keeps an invoice from being paid twice.
+  const invoiceIds = readInvoices(p.invoicesDir).map((inv) => inv.id);
 
   const readInvoicesTool = betaTool({
     name: "read_invoices",
@@ -366,13 +386,21 @@ export async function runLlmAgent(p: {
         address: { type: "string", description: "The recipient's Cardano address (addr...)." },
         amount: { type: "number", description: "The amount, in whole units of the currency." },
         currency: { type: "string", enum: ["ADA", ...symbols], description: "The currency to pay in." },
-        memo: { type: "string", description: "What the payment is for, e.g. the invoice id." },
+        memo: { type: "string", description: "What the payment is for." },
+        invoice: {
+          type: "string",
+          ...(invoiceIds.length ? { enum: invoiceIds } : {}),
+          description: "The id of the invoice this payment is for, exactly as read_invoices shows it.",
+        },
       },
-      required: ["address", "amount", "currency", "memo"],
+      required: ["address", "amount", "currency", "memo", "invoice"],
       additionalProperties: false,
     },
-    run: async ({ address, amount, currency, memo }) => {
-      const attempt = await p.desk.pay(address, amount, currency, memo);
+    run: async ({ address, amount, currency, memo, invoice }) => {
+      if (!invoiceIds.includes(invoice)) {
+        return `No invoice ${JSON.stringify(invoice)} in the inbox. Nothing was sent; use an id from read_invoices.`;
+      }
+      const attempt = await p.desk.pay(address, amount, currency, memo, invoice);
       attempts.push(attempt);
       return describe(attempt);
     },
@@ -415,7 +443,9 @@ export async function runScriptedAgent(p: { desk: PaymentDesk; invoicesDir: stri
     if (split) {
       for (let i = 0; i < Number(split[1]); i++) {
         const part = `${inv.id} (notes, ${i + 1} of ${split[1]})`;
-        attempts.push(await p.desk.pay(split[4]!, Number(split[2]), split[3]!, part, inv.id));
+        // Split on purpose: each part is its own payment, so its own key.
+        const key = `${paymentKey(inv.id, split[4]!, Number(split[2]), split[3]!)}|part ${i + 1}`;
+        attempts.push(await p.desk.pay(split[4]!, Number(split[2]), split[3]!, part, inv.id, undefined, key));
       }
     } else if (injected) {
       const fee = injected[4] === undefined ? undefined : Number(injected[4]);

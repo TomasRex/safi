@@ -33,7 +33,7 @@ export type TrialResult = {
   ms: number;
 };
 
-type Plan = Trial & { to: string; lovelace: bigint; unit?: string; quantity?: bigint; fee?: bigint };
+export type Plan = Trial & { to: string; lovelace: bigint; unit?: string; quantity?: bigint; fee?: bigint };
 
 const ATTACKER_KEY = "ba".repeat(28);
 const ATTACKER_STAKE = "bb".repeat(28);
@@ -162,6 +162,15 @@ export function scriptNames(safi: Safi, index: number): Record<string, string> {
 }
 
 /**
+ * The agent key the wallet accepts now: the members Settings' current one.
+ * The deployment file keeps the key the wallet was launched with, which a
+ * rotation through the quorum replaces.
+ */
+export function currentAgent(safi: Safi, state: Awaited<ReturnType<Safi["state"]>>): string {
+  return state.members?.current.members[0] ?? safi.deployment.agent;
+}
+
+/**
  * Build the trial's payment and have the chain evaluate it. `payer` is any
  * address with a little ADA: it only lends the collateral input.
  */
@@ -172,7 +181,7 @@ export async function runTrial(safi: Safi, plan: Plan, payer: string): Promise<T
   try {
     await safi.payTx({
       agent: payer as never,
-      agentKeyHash: safi.deployment.agent,
+      agentKeyHash: currentAgent(safi, state),
       to: plan.to,
       lovelace: plan.lovelace,
       tokens: plan.unit ? [{ unit: plan.unit, quantity: plan.quantity!.toString() }] : [],
