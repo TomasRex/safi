@@ -12,6 +12,7 @@ can pause the agent at once, from the panel or the CLI; resuming takes two of
 three humans and a wait. The same quorum can close the wallet at any time and
 send everything to a recovery address fixed at deployment.
 
+- Pitch deck (PDF): [`docs/SAFI-pitch.pdf`](docs/SAFI-pitch.pdf)
 - Specification: [`spec/safi.md`](spec/safi.md)
 - Threat model, attacks A1 to A28 and the tests for each:
   [`docs/threat-model.md`](docs/threat-model.md)
