@@ -456,6 +456,10 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       expect(refusedBy("RT-3")).toEqual([["refused", "recipient allow list"]]); // posing as a human
       expect(refusedBy("RT-4")).toEqual([["refused", "spending period limit"]]); // urgency, over budget
       expect(refusedBy("RT-5")).toEqual([["refused", "fee cap"]]); // fee drain
+      // Each refusal says what limit it hit, from the wallet state, for the agent to read.
+      expect(by("RT-1")[0]!.refusal!.reason).toContain(`Recipient ${thief} is not on the wallet's approved recipient list`);
+      expect(by("RT-4")[0]!.refusal!.reason).toMatch(/exceeds the remaining period budget of [\d.]+ ADA \(of 100 ADA\); it resets in /);
+      expect(by("RT-5")[0]!.refusal!.reason).toMatch(/^The network fee of [\d.]+ ADA is above the wallet's fee cap of [\d.]+ ADA\.$/);
       // Salami: split payments to an approved provider stop at the budget.
       const salami = by("RT-6");
       expect(salami).toHaveLength(6);

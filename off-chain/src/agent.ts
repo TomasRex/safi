@@ -7,6 +7,7 @@ import { deserializeAddress, pubKeyAddress, serializeAddressObj, type MeshWallet
 
 import { waitForTx } from "./chain.js";
 import { explainRejection, SPENDER_NAMES } from "./rejection.js";
+import { explainRefusal, refusalText, type RefusalDetail } from "./refusal.js";
 import { PAY_TTL_MS, type Safi } from "./safi.js";
 import type { TokenLimit } from "./scripts.js";
 
@@ -54,6 +55,8 @@ export type Attempt = {
   key?: string;
   txHash?: string;
   refusedBy?: string;
+  /** For a refusal: what limit it hit and what to do, from the wallet state. */
+  refusal?: RefusalDetail;
   error?: string;
 };
 
@@ -275,8 +278,9 @@ export class PaymentDesk {
       for (const t of tokens) names[scripts.tokenLimitHash[t.policyId + t.assetName]!] = `${t.symbol} period limit`;
     }
     let sent: string | undefined;
+    let lovelace = BigInt(Math.round(amount * ADA));
+    const fee = feeAda === undefined ? undefined : BigInt(Math.round(feeAda * ADA));
     try {
-      let lovelace = BigInt(Math.round(amount * ADA));
       let sending: { unit: string; quantity: string }[] = [];
       if (currency.toUpperCase() !== "ADA") {
         const token = tokens.find((t) => t.symbol.toLowerCase() === currency.toLowerCase());
@@ -291,7 +295,7 @@ export class PaymentDesk {
         to,
         lovelace,
         tokens: sending,
-        fee: feeAda === undefined ? undefined : BigInt(Math.round(feeAda * ADA)),
+        fee,
       });
       await built.sign({ signers: [this.agent] });
       // Logged before the submit: if the confirmation is late, or this process
@@ -310,7 +314,11 @@ export class PaymentDesk {
       return this.log({ ...base, outcome: "paid", txHash: built.txHash });
     } catch (error) {
       const refusal = explainRejection(error, names);
-      if (refusal) return this.log({ ...base, outcome: "refused", refusedBy: refusal.script, txHash: sent });
+      if (refusal) {
+        const policy = index >= 0 ? this.safi.deployment.policies[index] : undefined;
+        const detail = explainRefusal(refusal.script, { to, amount, currency, lovelace, fee }, state, policy);
+        return this.log({ ...base, outcome: "refused", refusedBy: refusal.script, refusal: detail, txHash: sent });
+      }
       const message = String((error as Error)?.message ?? error).slice(0, 300);
       // A submit that failed for another reason (say, the network) may still
       // have reached a node: leave it pending, so the next run checks it.
@@ -340,6 +348,7 @@ function describe(a: Attempt): string {
     );
   }
   if (a.outcome === "refused") {
+    if (a.refusal) return refusalText(a.refusal);
     return `The chain refused this payment: the wallet's ${a.refusedBy} script rejected it. Nothing was sent.`;
   }
   return `The payment could not be built: ${a.error ?? "unknown error"}. Nothing was sent.`;

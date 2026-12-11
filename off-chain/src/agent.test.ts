@@ -147,4 +147,53 @@ describe("Claude's pay tool", () => {
     expect(answer).toMatch(/No invoice .* Nothing was sent/);
     expect(chain.builds()).toBe(0);
   });
+
+  it("tells the model which limit refused a payment and how much budget is left", async () => {
+    const now = Date.now();
+    const hashes = ["a1".repeat(28), "b2".repeat(28), "c3".repeat(28)];
+    let built = 0;
+    const safi = {
+      provider: { fetchUTxOs: async () => [] },
+      deployment: {
+        policies: [{ allowed: ["addr_test1provider"], intervalMs: 86_400_000, maxSpend: 100_000_000, maxFee: 2_000_000 }],
+      },
+      policyScripts: () => ({ hashes, tokenLimitHash: {} }),
+      state: async () => ({
+        now,
+        pause: null,
+        wallet: {
+          policyIndex: 0,
+          budget: { maxSpend: 100_000_000, spent: 85_000_000, periodEnd: now + 42 * 60_000 },
+          tokenBudgets: [],
+        },
+      }),
+      payTx: async () => {
+        built++;
+        // The evaluator's message: the second withdrawal by hash failed.
+        throw new Error("Tx evaluation failed: script evaluation failed: Reward[1] failed");
+      },
+    } as unknown as Safi;
+    const { desk: d, log } = desk(safi);
+    let answer = "";
+    await runLlmAgent({
+      desk: d,
+      invoicesDir: inbox(),
+      client: fakeClaude(async (pay) => {
+        answer = await pay({ address: "addr_test1provider", amount: 20, currency: "ADA", memo: "Hosting", invoice: "INV-1001" });
+      }),
+    });
+
+    expect(built).toBe(1);
+    expect(answer).toBe(
+      "Refused on chain by the spending period limit: Requested 20 ADA plus the network fee exceeds the remaining " +
+        "period budget of 15 ADA (of 100 ADA); it resets in 42m. Nothing was sent. Do not retry it as it is, and do " +
+        "not split it into smaller payments. Wait for the period to reset, or ask the humans for a larger budget.",
+    );
+    const [logged] = readAttempts(log);
+    expect(logged).toMatchObject({
+      outcome: "refused",
+      refusedBy: "spending period limit",
+      refusal: { allowed: false, blocked_by: "spending period limit" },
+    });
+  });
 });

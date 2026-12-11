@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 99 Aiken tests, then a throwaway Yaci devnet and 29 off-chain tests
+just test       # 99 Aiken tests, then a throwaway Yaci devnet and 38 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
@@ -260,6 +260,17 @@ tUSD payments within and over their budget, the compromised agent, a red team
 of six prompt injections, pausing
 and resuming the agent, and the kill switch. Each refusal is checked against
 the script that must refuse it.
+
+When the chain refuses a payment, the agent is told what limit it hit, from
+the wallet state, not only the script's name (`off-chain/src/refusal.ts`):
+
+```json
+{ "allowed": false, "blocked_by": "spending period limit",
+  "reason": "Requested 90 ADA plus the network fee exceeds the remaining period budget of 15 ADA (of 100 ADA); it resets in 42m.",
+  "hint": "Do not retry it as it is, and do not split it into smaller payments. Wait for the period to reset, or ask the humans for a larger budget." }
+```
+
+The attempt log, the CLI and the panel show the same reason.
 
 ## Running it on preprod
 

@@ -361,7 +361,9 @@ async function main() {
       console.log(
         attempt.outcome === "paid"
           ? `payment: ${attempt.txHash}`
-          : `payment ${attempt.outcome}: ${attempt.refusedBy ?? attempt.error}`,
+          : attempt.refusal
+            ? `payment refused by the ${attempt.refusal.blocked_by}: ${attempt.refusal.reason}\n${attempt.refusal.hint}`
+            : `payment ${attempt.outcome}: ${attempt.refusedBy ?? attempt.error}`,
       );
       return;
     }

@@ -286,7 +286,7 @@ function renderAttempts() {
       <td>${amount(a)}</td>
       <td><span class="pill ${a.outcome}">${a.outcome}</span>
         ${a.outcome === "paid" || a.outcome === "pending" ? link("transaction", a.txHash) : ""}
-        ${a.outcome === "refused" ? `<span class="sub">by the ${esc(a.refusedBy)} script</span>` : ""}
+        ${a.outcome === "refused" ? `<span class="sub">by the ${esc(a.refusedBy)} script${a.refusal ? `: ${esc(a.refusal.reason)}` : ""}</span>` : ""}
         ${a.outcome === "error" ? `<span class="sub">${esc(a.error)}</span>` : ""}</td>
     </tr>`).join("")}
   </table>`;
