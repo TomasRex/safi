@@ -1,5 +1,6 @@
 import { deserializeAddress, pubKeyAddress, serializeAddressObj } from "@meshsdk/core";
 import { explainRejection, SPENDER_NAMES } from "./rejection.js";
+import { explainRefusal } from "./refusal.js";
 import { type Safi } from "./safi.js";
 import { TOKEN_PAYMENT_ADA } from "./agent.js";
 
@@ -28,6 +29,9 @@ export type TrialResult = {
   /** The script that refused it, by name and hash. */
   script?: string;
   scriptHash?: string;
+  /** For a refusal: the limit it hit, with the numbers, and what to do (see refusal.ts). */
+  reason?: string;
+  hint?: string;
   /** The evaluator's own words, trimmed. */
   detail: string;
   ms: number;
@@ -193,11 +197,27 @@ export async function runTrial(safi: Safi, plan: Plan, payer: string): Promise<T
     const message = String((error as Error)?.message ?? error);
     if (!refusal) return { id: plan.id, outcome: "error", detail: message.slice(0, 300), ms: Date.now() - started };
     const hash = /script: ([0-9a-f]{56})/.exec(message)?.[1];
+    const policy = safi.deployment.policies[state.wallet!.policyIndex];
+    const token = plan.unit ? policy?.tokens?.find((t) => t.policyId + t.assetName === plan.unit) : undefined;
+    const { reason, hint } = explainRefusal(
+      refusal.script,
+      {
+        to: plan.to,
+        amount: token ? Number(plan.quantity) / 10 ** token.decimals : Number(plan.lovelace) / ADA,
+        currency: token?.symbol ?? "ADA",
+        lovelace: plan.lovelace,
+        fee: plan.fee,
+      },
+      state,
+      policy,
+    );
     return {
       id: plan.id,
       outcome: "refused",
       script: refusal.script,
       scriptHash: hash,
+      reason,
+      hint,
       detail: message.split("\n").slice(0, 3).join("\n").slice(0, 300),
       ms: Date.now() - started,
     };

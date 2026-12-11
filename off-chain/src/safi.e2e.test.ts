@@ -498,6 +498,8 @@ describe.skipIf(!devnet)("SAFI on a Yaci devnet", () => {
       // The budget may be spent by now, but the wallet must not refuse the signer.
       expect(result.outcome).not.toBe("error");
       expect(result.script).not.toBe("smart wallet");
+      // A refusal comes with the limit it hit, in words.
+      if (result.outcome === "refused") expect(result.reason).toMatch(/budget|recipient|fee|paused/);
     },
     STEP,
   );

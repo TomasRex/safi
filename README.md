@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 99 Aiken tests, then a throwaway Yaci devnet and 38 off-chain tests
+just test       # 99 Aiken tests, then a throwaway Yaci devnet and 46 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 

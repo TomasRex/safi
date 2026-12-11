@@ -54,6 +54,8 @@ export type Attempt = {
    */
   key?: string;
   txHash?: string;
+  /** The wallet UTxO a pending payment spends ("txHash#index"). */
+  spends?: string;
   refusedBy?: string;
   /** For a refusal: what limit it hit and what to do, from the wallet state. */
   refusal?: RefusalDetail;
@@ -217,8 +219,11 @@ export class PaymentDesk {
   /**
    * The last payment this log holds with the same key, if it was paid or may
    * still land. A pending one is looked up on chain: found, it is recorded as
-   * paid; gone past its validity, it is dropped and the invoice may be paid
-   * again.
+   * paid. Past its validity it can no longer land, but it may have landed
+   * already, so it is dropped (and the invoice may be paid again) only on
+   * evidence that it did not: the provider answered that it is not there, or
+   * the wallet UTxO it spends is still the wallet's. A failed lookup is no
+   * evidence: the payment stays pending.
    */
   private async earlier(key: string | undefined): Promise<Attempt | null> {
     if (!key) return null;
@@ -228,13 +233,28 @@ export class PaymentDesk {
     if (!last) return null;
     if (last.outcome === "paid") return last;
     if (last.outcome !== "pending") return null;
-    const onChain = await this.safi.provider.fetchUTxOs(last.txHash!).then(
-      (utxos) => utxos.length > 0,
-      () => false,
+    const lookup = await this.safi.provider.fetchUTxOs(last.txHash!).then(
+      (utxos) => (utxos.length > 0 ? "found" : "absent"),
+      () => "failed" as const,
     );
-    if (onChain) return this.log({ ...last, time: new Date().toISOString(), outcome: "paid" });
-    if (Date.now() - Date.parse(last.time) > PENDING_EXPIRES_MS) return null;
-    return last;
+    if (lookup === "found") return this.log({ ...last, time: new Date().toISOString(), outcome: "paid" });
+    if (Date.now() - Date.parse(last.time) <= PENDING_EXPIRES_MS) return last;
+    if (lookup === "absent") return null;
+    if (last.spends && (await this.walletInput()) === last.spends) return null;
+    return {
+      ...last,
+      error: "could not check this payment on chain; it is not paid again until it can be checked",
+    };
+  }
+
+  /** The wallet UTxO now, as "txHash#index"; undefined when it cannot be read. */
+  private async walletInput(): Promise<string | undefined> {
+    try {
+      const input = (await this.safi.state()).wallet?.utxo.input;
+      return input && `${input.txHash}#${input.outputIndex}`;
+    } catch {
+      return undefined;
+    }
   }
 
   private log(attempt: Attempt): Attempt {
@@ -300,7 +320,9 @@ export class PaymentDesk {
       await built.sign({ signers: [this.agent] });
       // Logged before the submit: if the confirmation is late, or this process
       // dies, the next run finds the hash and checks it instead of paying again.
-      this.log({ ...base, outcome: "pending", txHash: built.txHash });
+      const input = state.wallet?.utxo.input;
+      const spends = input && `${input.txHash}#${input.outputIndex}`;
+      this.log({ ...base, outcome: "pending", txHash: built.txHash, spends });
       sent = built.txHash;
       await built.submit();
       try {

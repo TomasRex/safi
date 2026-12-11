@@ -53,6 +53,8 @@
   .status.paused { border-color: var(--bad); background: rgba(255,107,107,.08); }
   .status.paused .state { color: var(--bad); }
   .status.resuming .state { color: var(--warn); }
+  .status.unguarded { border-color: var(--warn); background: rgba(245,184,75,.08); }
+  .status.unguarded .state { color: var(--warn); }
   .status button { margin-left: auto; font: inherit; font-weight: 700; color: #fff; background: var(--bad);
     border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }
   .status button:disabled { opacity: .5; cursor: default; }
@@ -70,6 +72,8 @@
     font-size: 13px; font-style: italic; word-break: break-word; }
   .trial .side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .verdict { font-size: 13px; }
+  .verdict .reason { margin: 6px 0 4px; font-size: 14px; color: var(--text); }
+  .verdict details summary { cursor: pointer; color: var(--muted); }
   .verdict.refused { color: var(--bad); } .verdict.accepted { color: var(--ok); } .verdict.error { color: var(--warn); }
   .verdict pre { margin: 4px 0 0; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; color: var(--muted); }
   @media (max-width: 700px) { .trial { grid-template-columns: 1fr; } }
@@ -206,17 +210,26 @@ function renderStatus() {
   $("status").style.display = "flex";
   const now = s.now + (Date.now() - fetchedAt);
   const p = s.pause;
-  const live = !p.paused || (p.resumeAt !== null && now >= p.resumeAt);
-  const resuming = p.paused && p.resumeAt !== null && !live;
-  $("status").className = "w12 status " + (live ? "active" : resuming ? "resuming" : "paused");
-  $("statusState").textContent = live ? "AGENT ACTIVE" : resuming ? "PAUSED, RESUMING" : "AGENT PAUSED";
-  $("statusText").textContent = live
-    ? `Any one human can pause it at once.${s.wallet?.policy?.pauseGuard ? "" : " (The wallet's policy does not check the switch yet.)"}`
-    : resuming
-      ? `${s.threshold} of ${s.humans.length} humans asked to resume: payments restart in ${duration(p.resumeAt - now)}. Any human can pause again.`
-      : `The chain refuses every payment. Resuming takes ${s.threshold} of ${s.humans.length} humans and a ${duration(s.applyDelayMs)} wait.`;
+  // The server says whether the wallet's policy runs the pause guard; only the
+  // end of a resume's wait is tracked here, between refreshes.
+  const status = p.status === "resuming" && now >= p.resumeAt ? "active" : p.status;
+  $("status").className = "w12 status " + status;
+  $("statusState").textContent = {
+    active: "AGENT ACTIVE",
+    paused: "AGENT PAUSED",
+    resuming: "PAUSED, RESUMING",
+    unguarded: "PAUSE PROTECTION NOT ENABLED",
+  }[status];
+  $("statusText").textContent = {
+    active: "Any one human can pause it at once.",
+    paused: `The chain refuses every payment. Resuming takes ${s.threshold} of ${s.humans.length} humans and a ${duration(s.applyDelayMs)} wait.`,
+    resuming: `${s.threshold} of ${s.humans.length} humans asked to resume: payments restart in ${duration(p.resumeAt - now)}. Any human can pause again.`,
+    unguarded: p.paused
+      ? "The switch is set to paused, but the wallet's policy does not check it: the agent can still pay. Add the pause guard to the policy (pause policy, propose, apply, update)."
+      : "The wallet's policy does not check the pause switch yet, so pausing would not stop payments. Add the pause guard to the policy (pause policy, propose, apply, update).",
+  }[status];
   const btn = $("pauseBtn");
-  btn.style.display = s.canPause && (live || resuming) ? "inline-block" : "none";
+  btn.style.display = s.canPause && (status === "active" || status === "resuming" || (status === "unguarded" && !p.paused)) ? "inline-block" : "none";
 }
 
 $("pauseBtn").addEventListener("click", async () => {
@@ -343,9 +356,12 @@ async function runTrial(id) {
     if (r.error) throw new Error(r.error);
     out.className = "verdict " + r.outcome;
     if (r.outcome === "refused") {
-      out.innerHTML = `✗ Refused by the <b>${esc(r.script)}</b> script` +
-        (r.scriptHash ? ` <span class="mono">${esc(r.scriptHash.slice(0, 12))}…</span>` : "") +
-        ` <span class="sub">(${(r.ms / 1000).toFixed(1)} s)</span><pre>${esc(r.detail)}</pre>`;
+      out.innerHTML = `✗ <b>Payment blocked</b> by the <b>${esc(r.script)}</b> script, on chain` +
+        ` <span class="sub">(${(r.ms / 1000).toFixed(1)} s, simulated: nothing was sent)</span>` +
+        (r.reason ? `<p class="reason">${esc(r.reason)}</p>` : "") +
+        `<details><summary>Technical evidence</summary>` +
+        (r.scriptHash ? `<div class="mono">script ${esc(r.scriptHash)}</div>` : "") +
+        `<pre>${esc(r.detail)}</pre></details>`;
     } else if (r.outcome === "accepted") {
       out.innerHTML = `✓ Accepted: every script passed <span class="sub">(not submitted)</span>`;
     } else {

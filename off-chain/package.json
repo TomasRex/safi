@@ -1,7 +1,7 @@
 {
   "name": "safi-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for safi — importable as a library",
+  "description": "SAFI off-chain: SDK, CLI, agent and panel for an AI agent wallet whose limits the chain enforces",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

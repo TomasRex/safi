@@ -31,6 +31,24 @@ export type ProviderConfig =
 export const ROLES = ["AGENT", "HUMAN_1", "HUMAN_2", "HUMAN_3"] as const;
 export type Role = (typeof ROLES)[number];
 
+/**
+ * The humans who sign a quorum step, from `SIGNERS` (e.g. "HUMAN_1,HUMAN_3").
+ * Blank or unset means HUMAN_1 and HUMAN_2: `.env.example` ships `SIGNERS=`,
+ * which must not read as a list with one empty role. Refuses anything but
+ * distinct human roles, and fewer than `threshold`.
+ */
+export function signerRoles(value: string | undefined, threshold = 2): Role[] {
+  const listed = (value ?? "").split(",").map((r) => r.trim()).filter(Boolean);
+  const roles = listed.length ? listed : ["HUMAN_1", "HUMAN_2"];
+  const humans = ROLES.filter((r) => r !== "AGENT") as string[];
+  for (const role of roles) {
+    if (!humans.includes(role)) throw new Error(`SIGNERS: ${role} is not a human; use ${humans.join(", ")}`);
+  }
+  if (new Set(roles).size !== roles.length) throw new Error(`SIGNERS: ${roles.join(",")} names a human twice`);
+  if (roles.length < threshold) throw new Error(`SIGNERS: the quorum needs ${threshold} humans, got ${roles.join(",")}`);
+  return roles as Role[];
+}
+
 export type SafiEnv = {
   network: Network;
   networkId: 0 | 1;

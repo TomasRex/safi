@@ -1,6 +1,6 @@
 # Every push: the Aiken tests, then the devnet end-to-end suite. The devnet is
-# required (CARDANO_INIT_REQUIRE_DEVNET=1), so a green run means the 21
-# end-to-end tests ran against a real local chain, none skipped.
+# required (CARDANO_INIT_REQUIRE_DEVNET=1), so a green run means every
+# end-to-end test (22 today) ran against a real local chain, none skipped.
 name: test
 
 on:

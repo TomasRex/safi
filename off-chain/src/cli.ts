@@ -19,9 +19,11 @@ import {
   type Role,
   saveDeployment,
   type SafiEnv,
+  signerRoles,
   walletFromMnemonic,
 } from "./node.js";
 import { Safi } from "./safi.js";
+import { pauseStatus } from "./pausestatus.js";
 import { type PolicyConfig, type SafiDeployment } from "./scripts.js";
 
 // The SAFI command line. Every key is a TEST wallet from off-chain/.env.local
@@ -57,13 +59,8 @@ async function wallet(ctx: Ctx, role: Role): Promise<MeshWallet> {
   return walletFromMnemonic(requireMnemonic(ctx.env, role), ctx.provider, ctx.env.networkId);
 }
 
-function signerRoles(): Role[] {
-  const roles = (process.env.SIGNERS ?? "HUMAN_1,HUMAN_2").split(",").map((r) => r.trim());
-  return roles as Role[];
-}
-
 async function signers(ctx: Ctx): Promise<{ wallets: MeshWallet[]; keys: string[] }> {
-  const wallets = await Promise.all(signerRoles().map((r) => wallet(ctx, r)));
+  const wallets = await Promise.all(signerRoles(process.env.SIGNERS).map((r) => wallet(ctx, r)));
   return { wallets, keys: await Promise.all(wallets.map(keyHashOf)) };
 }
 
@@ -117,11 +114,16 @@ function splitKeys() {
 
 async function deploy(ctx: Ctx, configPath: string) {
   const config = JSON.parse(readFileSync(configPath, "utf-8")) as DeployConfig;
+  // Check the signers before the first transaction, not halfway through.
+  const roles = signerRoles(process.env.SIGNERS);
+  if (!roles.some((r) => r !== "HUMAN_1")) throw new Error("SIGNERS: name a human besides HUMAN_1, who pays");
   const payer = await wallet(ctx, "HUMAN_1");
   const agent = await wallet(ctx, "AGENT");
   const humanKeys = await Promise.all(
     (["HUMAN_1", "HUMAN_2", "HUMAN_3"] as Role[]).map(async (r) => keyHashOf(await wallet(ctx, r))),
   );
+  if (new Set(humanKeys).size !== 3) throw new Error("The three humans must have three different wallets");
+  if (humanKeys.includes(await keyHashOf(agent))) throw new Error("The agent must not share a wallet with a human");
   const network = await resolveNetwork(ctx.env, ctx.provider);
   const networkName = ctx.env.provider.kind === "yaci" ? "devnet" : ctx.env.network;
 
@@ -201,6 +203,25 @@ function addresses(safi: Safi) {
 }
 
 /** The `pause_guard` hash, from the first known policy that uses it. */
+/** The pause switch in words, saying whether the wallet's policy obeys it. */
+function describePause(safi: Safi, s: Awaited<ReturnType<Safi["state"]>>): string {
+  if (!s.pause) return "not launched";
+  const guarded = Boolean(s.wallet && safi.deployment.policies[s.wallet.policyIndex]?.pauseGuard);
+  switch (pauseStatus(s.pause, guarded, s.now)) {
+    case "active":
+      return `agent active${s.pause.paused ? " (resumed)" : ""}`;
+    case "resuming":
+      return `PAUSED, resumes ${new Date(s.pause.resumeAt!).toISOString()}`;
+    case "paused":
+      return "PAUSED: every payment is refused until the quorum resumes it.";
+    case "unguarded":
+      return (
+        `${s.pause.paused ? "set to paused" : "not paused"}, but the wallet's policy does not check it: ` +
+        "the agent can still pay. Add the guard: pause policy, propose, apply, update."
+      );
+  }
+}
+
 function pauseGuardHash(safi: Safi): { pauseGuard?: string } {
   const index = safi.deployment.policies.findIndex((p) => p.pauseGuard);
   if (index < 0 || !safi.scripts.pause) return {};
@@ -238,13 +259,7 @@ async function status(ctx: Ctx) {
     }
   }
   if (s.members) console.log(`Agent: ${s.members.current.members.join(", ")}`);
-  if (s.pause) {
-    console.log(
-      s.pause.active
-        ? `Pause switch: agent active${s.pause.paused ? " (resumed)" : ""}`
-        : `Pause switch: PAUSED${s.pause.resumeAt ? `, resumes ${new Date(s.pause.resumeAt).toISOString()}` : ""}`,
-    );
-  }
+  if (s.pause) console.log(`Pause switch: ${describePause(safi, s)}`);
   if (s.policy) {
     console.log(`Approved policy: #${s.policy.currentIndex}`);
     if (s.policy.next) {
@@ -315,7 +330,7 @@ async function main() {
       const role = (args[0] ?? "HUMAN_1") as Role;
       const human = await wallet(ctx, role);
       await send(ctx, "pause", await safi.pauseTx({ payer: human, signer: await keyHashOf(human) }), [human]);
-      console.log("The agent is paused: every payment is refused until the quorum resumes it.");
+      console.log(`Pause switch: ${describePause(safi, await safi.state())}`);
       return;
     }
     case "resume": {

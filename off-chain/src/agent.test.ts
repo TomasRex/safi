@@ -12,17 +12,26 @@ import type { Safi } from "./safi.js";
 function fakeChain() {
   const landed = new Set<string>();
   let built = 0;
+  const chain = {
+    /** The provider fails every lookup, as when it is down. */
+    down: false,
+    /** The wallet UTxO, as `state()` reads it. */
+    walletInput: { txHash: "aa".repeat(32), outputIndex: 0 },
+  };
   const safi = {
     provider: {
-      fetchUTxOs: async (hash: string) => (landed.has(hash) ? [{ input: { txHash: hash } }] : []),
+      fetchUTxOs: async (hash: string) => {
+        if (chain.down) throw new Error("provider unavailable");
+        return landed.has(hash) ? [{ input: { txHash: hash } }] : [];
+      },
     },
-    state: async () => ({ wallet: null }),
+    state: async () => ({ wallet: { utxo: { input: chain.walletInput }, policyIndex: -1 } }),
     payTx: async () => {
       const txHash = `tx${++built}`;
       return { txHash, sign: async () => undefined, submit: async () => undefined };
     },
   };
-  return { safi: safi as unknown as Safi, landed, builds: () => built };
+  return { safi: safi as unknown as Safi, landed, chain, builds: () => built };
 }
 
 function desk(safi: Safi) {
@@ -61,6 +70,51 @@ describe("a late confirmation", () => {
     const realNow = Date.now;
     Date.now = () => realNow() + PENDING_EXPIRES_MS + 1;
     try {
+      const retry = await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
+      expect(retry).toMatchObject({ outcome: "pending", txHash: "tx2" });
+      expect(chain.builds()).toBe(2);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("stays pending past its validity while the chain cannot be checked", async () => {
+    const chain = fakeChain();
+    const { desk: d, log } = desk(chain.safi);
+    await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
+    // The wallet moved on (this payment may have landed), and the provider is down.
+    chain.chain.walletInput = { txHash: "tx1", outputIndex: 0 };
+    chain.chain.down = true;
+
+    const realNow = Date.now;
+    Date.now = () => realNow() + 13 * 60_000;
+    try {
+      const retry = await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
+      expect(retry).toMatchObject({ outcome: "pending", txHash: "tx1" });
+      expect(retry.error).toMatch(/could not check/);
+      expect(chain.builds()).toBe(1);
+      // Once the provider answers, it is settled as it really was.
+      chain.chain.down = false;
+      chain.landed.add("tx1");
+      expect(await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001")).toMatchObject({ outcome: "paid", txHash: "tx1" });
+      expect(chain.builds()).toBe(1);
+      expect(readAttempts(log).map((a) => a.outcome)).toEqual(["pending", "paid"]);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("pays again with the provider down only if the wallet still holds the UTxO it spent", async () => {
+    const chain = fakeChain();
+    const { desk: d, log } = desk(chain.safi);
+    await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
+    expect(readAttempts(log)[0]!.spends).toBe(`${"aa".repeat(32)}#0`);
+    chain.chain.down = true;
+
+    const realNow = Date.now;
+    Date.now = () => realNow() + PENDING_EXPIRES_MS + 1;
+    try {
+      // The wallet UTxO it spends is unspent and its validity is over: it never landed.
       const retry = await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
       expect(retry).toMatchObject({ outcome: "pending", txHash: "tx2" });
       expect(chain.builds()).toBe(2);

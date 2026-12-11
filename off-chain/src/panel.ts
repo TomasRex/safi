@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readAttempts } from "./agent.js";
+import { pauseStatus } from "./pausestatus.js";
 import { waitForTx } from "./chain.js";
 import {
   createProvider,
@@ -53,7 +54,7 @@ const path = process.env.SAFI_DEPLOYMENT ?? deploymentPath(networkName);
 // Resolved on the first request, so a provider that is down shows up as an
 // error in the page instead of stopping the server.
 let network: Awaited<ReturnType<typeof resolveNetwork>> | undefined;
-const PAUSER = (process.env.PANEL_PAUSER ?? "HUMAN_1") as Role;
+const PAUSER = (process.env.PANEL_PAUSER || "HUMAN_1") as Role;
 const PUBLIC = process.env.PANEL_PUBLIC === "1";
 // A real run on this network, kept with the deployment (public data only):
 // shown when there is no live attempt log, as in the public panel.
@@ -158,7 +159,10 @@ async function snapshot(local: boolean) {
       next: s.policy.next ? (policies[s.policy.nextIndex] ?? { index: -1, unknown: true }) : null,
       nextApply: s.policy.nextApply,
     },
-    pause: s.pause,
+    pause: s.pause && {
+      ...s.pause,
+      status: pauseStatus(s.pause, Boolean(s.wallet && deployment.policies[s.wallet.policyIndex]?.pauseGuard), s.now),
+    },
     canPause: !PUBLIC && local && Boolean(deployment.pause && env.mnemonics[PAUSER]),
     pauser: PAUSER,
     public: PUBLIC,
