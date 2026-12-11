@@ -39,4 +39,12 @@ describe("a deploy config", () => {
     // The same addresses are not mainnet ones.
     expect(deployConfigErrors(filled, 1)).toHaveLength(2);
   });
+
+  it("refuses a deposit that is not whole positive ADA, and a pause guard before the switch exists", () => {
+    const filled = { ...example, recovery: provider, policy: { ...example.policy, allowed: [provider], tokens: undefined } };
+    expect(deployConfigErrors({ ...filled, depositAda: 12.5 }, 0)).toEqual(["depositAda (whole ADA) must be a positive whole number"]);
+    expect(deployConfigErrors({ ...filled, depositAda: -5 }, 0)).toHaveLength(1);
+    expect(deployConfigErrors({ ...filled, depositAda: 200 }, 0)).toEqual([]);
+    expect(deployConfigErrors({ ...filled, policy: { ...filled.policy, pauseGuard: true } }, 0)[0]).toMatch(/^policy.pauseGuard/);
+  });
 });

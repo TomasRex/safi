@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 99 Aiken tests, then a throwaway Yaci devnet and 51 off-chain tests
+just test       # 99 Aiken tests, then a throwaway Yaci devnet and 52 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
@@ -296,6 +296,7 @@ The attempt log, the CLI and the panel show the same reason.
 
 ```bash
 just deploy-preprod                         # writes deployments/preprod.json
+just -f off-chain/Justfile deposit 5 1000   # with tUSD only: 5 ADA and 1,000 tUSD into the wallet
 just -f off-chain/Justfile invoices         # the demo inbox, one invoice injected
 just -f off-chain/Justfile agent            # Claude pays the invoices
 just -f off-chain/Justfile agent --no-llm   # or a fully compromised scripted agent

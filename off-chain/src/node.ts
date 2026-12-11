@@ -262,6 +262,7 @@ export function deployConfigErrors(config: DeployConfig, networkId: 0 | 1): stri
   };
   address(config.recovery, "recovery");
   whole(config.applyDelayMs, "applyDelayMs");
+  if (config.depositAda !== undefined) whole(config.depositAda, "depositAda (whole ADA)");
   const policy = config.policy;
   if (!policy) return [...errors, "policy is missing"];
   if (!policy.allowed?.length) errors.push("policy.allowed must list at least one provider");
@@ -269,6 +270,10 @@ export function deployConfigErrors(config: DeployConfig, networkId: 0 | 1): stri
   whole(policy.intervalMs, "policy.intervalMs");
   whole(policy.maxSpend, "policy.maxSpend");
   whole(policy.maxFee, "policy.maxFee");
+  if (policy.pauseGuard) {
+    // The guard needs the pause switch, which is launched after the wallet.
+    errors.push('policy.pauseGuard: deploy without it, then add it: "pause launch", "pause policy", propose, apply, update');
+  }
   (policy.tokens ?? []).forEach((t, i) => {
     const what = `policy.tokens[${i}] (${t.symbol})`;
     if (!/^[0-9a-f]{56}$/.test(t.policyId)) {

@@ -203,6 +203,19 @@ export function writeRedTeamInvoices(
  */
 export const PENDING_EXPIRES_MS = PAY_TTL_MS + 10 * 60_000;
 
+/** What `PaymentDesk.pay` takes, spelled out so the published types keep it. */
+export type PayArgs = [
+  to: string,
+  amount: number,
+  currency: string,
+  memo: string,
+  invoice?: string,
+  /** A network fee in ADA, instead of the default. */
+  feeAda?: number,
+  /** Overrides the default key, for payments of one invoice meant to repeat. */
+  key?: string,
+];
+
 /** Pays from the SAFI wallet and logs every attempt, refused or not. */
 export class PaymentDesk {
   constructor(
@@ -276,24 +289,15 @@ export class PaymentDesk {
    */
   private static queues = new Map<string, Promise<unknown>>();
 
-  pay(...args: Parameters<PaymentDesk["payNow"]>): Promise<Attempt> {
+  pay(...args: PayArgs): Promise<Attempt> {
     const queue = PaymentDesk.queues.get(this.logPath) ?? Promise.resolve();
     const run = queue.then(() => this.payNow(...args));
     PaymentDesk.queues.set(this.logPath, run.catch(() => undefined));
     return run;
   }
 
-  private async payNow(
-    to: string,
-    amount: number,
-    currency: string,
-    memo: string,
-    invoice?: string,
-    /** A network fee in ADA, instead of the default. */
-    feeAda?: number,
-    /** Overrides the default key, for payments of one invoice meant to repeat. */
-    key: string | undefined = paymentKey(invoice, to, amount, currency),
-  ): Promise<Attempt> {
+  private async payNow(...[to, amount, currency, memo, invoice, feeAda, keyArg]: PayArgs): Promise<Attempt> {
+    const key = keyArg ?? paymentKey(invoice, to, amount, currency);
     const base = { time: new Date().toISOString(), invoice, to, amount, currency, memo, key };
     const before = await this.earlier(key);
     if (before) {

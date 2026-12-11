@@ -73,7 +73,8 @@
   .trial blockquote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--warn); color: #d7c49a;
     font-size: 13px; font-style: italic; word-break: break-word; }
   .trial .side { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .verdict { font-size: 13px; }
+  .verdict { font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
+  #attempts { overflow-x: auto; }
   .verdict .reason { margin: 6px 0 4px; font-size: 14px; color: var(--text); }
   .verdict details summary { cursor: pointer; color: var(--muted); }
   .verdict.refused { color: var(--bad); } .verdict.accepted { color: var(--ok); } .verdict.error { color: var(--warn); }
