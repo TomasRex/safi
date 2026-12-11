@@ -20,6 +20,8 @@ import {
   saveDeployment,
   type SafiEnv,
   signerRoles,
+  deployConfigErrors,
+  type DeployConfig,
   walletFromMnemonic,
 } from "./node.js";
 import { Safi } from "./safi.js";
@@ -80,13 +82,6 @@ async function send(ctx: Ctx, label: string, built: BuiltTx, by: MeshWallet[]): 
 }
 
 /** Deployment config file: everything but the seeds, which `deploy` creates. */
-type DeployConfig = {
-  recovery: string;
-  applyDelayMs: number;
-  policy: PolicyConfig;
-  depositAda?: number;
-};
-
 /**
  * Move each `<ROLE>_MNEMONIC` out of .env.local into its own keys/<ROLE>.env,
  * so the agent's process never reads a human's key. Nothing is printed.
@@ -114,6 +109,8 @@ function splitKeys() {
 
 async function deploy(ctx: Ctx, configPath: string) {
   const config = JSON.parse(readFileSync(configPath, "utf-8")) as DeployConfig;
+  const errors = deployConfigErrors(config, ctx.env.networkId);
+  if (errors.length) throw new Error(`${configPath} is not ready to deploy:\n- ${errors.join("\n- ")}`);
   // Check the signers before the first transaction, not halfway through.
   const roles = signerRoles(process.env.SIGNERS);
   if (!roles.some((r) => r !== "HUMAN_1")) throw new Error("SIGNERS: name a human besides HUMAN_1, who pays");
@@ -205,8 +202,9 @@ function addresses(safi: Safi) {
 /** The `pause_guard` hash, from the first known policy that uses it. */
 /** The pause switch in words, saying whether the wallet's policy obeys it. */
 function describePause(safi: Safi, s: Awaited<ReturnType<Safi["state"]>>): string {
+  if (!s.wallet) return "the wallet is closed: nothing can be paid";
   if (!s.pause) return "not launched";
-  const guarded = Boolean(s.wallet && safi.deployment.policies[s.wallet.policyIndex]?.pauseGuard);
+  const guarded = Boolean(safi.deployment.policies[s.wallet.policyIndex]?.pauseGuard);
   switch (pauseStatus(s.pause, guarded, s.now)) {
     case "active":
       return `agent active${s.pause.paused ? " (resumed)" : ""}`;
@@ -214,6 +212,8 @@ function describePause(safi: Safi, s: Awaited<ReturnType<Safi["state"]>>): strin
       return `PAUSED, resumes ${new Date(s.pause.resumeAt!).toISOString()}`;
     case "paused":
       return "PAUSED: every payment is refused until the quorum resumes it.";
+    case "closed":
+      return "the wallet is closed: nothing can be paid";
     case "unguarded":
       return (
         `${s.pause.paused ? "set to paused" : "not paused"}, but the wallet's policy does not check it: ` +
@@ -242,7 +242,7 @@ async function status(ctx: Ctx) {
   const s = await safi.state();
   printAddresses(safi);
   if (!s.wallet) {
-    console.log("Wallet: not found (closed, or not deployed on this network)");
+    console.log("Wallet: CLOSED (or not deployed on this network): nothing can be paid");
   } else {
     console.log(`Wallet: ${Number(s.wallet.lovelace) / 1e6} ADA, policy #${s.wallet.policyIndex}`);
     if (s.wallet.budget) {

@@ -1,12 +1,11 @@
 # On-chain component (Aiken + contracts-library, beta)
 # Part of safi
 #
-# The Settings validator the gift card reads is not built here: it ships
-# precompiled in @contracts-library/meshjs. Deploy and update it from the
-# off-chain component (from the project root):
-#   just -f off-chain/Justfile settings-init
-#   just -f off-chain/Justfile pause
-#   just -f off-chain/Justfile unpause
+# Builds SAFI's own validators (safi_admin, human_quorum,
+# token_spending_period_limit, pause, pause_guard) into blueprint/plutus.json.
+# The smart wallet, Settings and the library's delegated scripts are not built
+# here: they ship precompiled in @contracts-library/meshjs. Deploy and govern
+# SAFI from the off-chain component (see `just -f off-chain/Justfile --list`).
 
 # On Windows, run recipes with Git's bash even from PowerShell or cmd
 # (scripts\windows-sh.cmd here forwards to the one at the project root).

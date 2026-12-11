@@ -11,11 +11,14 @@ import type { PauseState } from "./datums.js";
  * - `resuming`: paused; the quorum resumed it, effective at `resumeAt`.
  * - `unguarded`: the wallet's policy does not run the guard, so the switch,
  *   paused or not, stops nothing.
+ * - `closed`: the humans closed the wallet; nothing can be paid, whatever
+ *   the switch says.
  */
-export type PauseStatus = "active" | "paused" | "resuming" | "unguarded";
+export type PauseStatus = "active" | "paused" | "resuming" | "unguarded" | "closed";
 
-export function pauseStatus(pause: PauseState, guarded: boolean, now: number): PauseStatus {
-  if (!guarded) return "unguarded";
+export function pauseStatus(pause: PauseState | null, guarded: boolean, now: number, closed = false): PauseStatus {
+  if (closed) return "closed";
+  if (!pause || !guarded) return "unguarded";
   if (!pause.paused || (pause.resumeAt !== null && now >= pause.resumeAt)) return "active";
   return pause.resumeAt !== null ? "resuming" : "paused";
 }

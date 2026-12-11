@@ -12,7 +12,7 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import type { SafiDeployment } from "./scripts.js";
+import type { PolicyConfig, SafiDeployment } from "./scripts.js";
 
 // Node-only helpers: environment, providers, test wallets from mnemonics and
 // the deployment file. The browser frontend has its own equivalents.
@@ -227,4 +227,56 @@ export async function topupOnDevnet(provider: ChainProvider, address: string, ad
     return true;
   }
   return false;
+}
+
+/** What `deploy` reads: the recovery address, the policy and the wait. */
+export type DeployConfig = {
+  recovery: string;
+  applyDelayMs: number;
+  policy: PolicyConfig;
+  depositAda?: number;
+};
+
+/**
+ * Every mistake in a deploy config, before anything is sent: placeholder
+ * addresses, a token whose policy id was never filled in (the example ships
+ * one to replace), amounts that are not positive whole numbers. An empty
+ * list means it can be deployed. A policy without `tokens` is ADA only.
+ */
+export function deployConfigErrors(config: DeployConfig, networkId: 0 | 1): string[] {
+  const errors: string[] = [];
+  const prefix = networkId === 1 ? "addr1" : "addr_test1";
+  const address = (value: unknown, what: string) => {
+    if (typeof value !== "string" || !value.startsWith(prefix)) {
+      errors.push(`${what}: ${JSON.stringify(value)} is not a ${prefix}… address`);
+      return;
+    }
+    try {
+      deserializeAddress(value);
+    } catch {
+      errors.push(`${what}: ${JSON.stringify(value)} is not a valid address`);
+    }
+  };
+  const whole = (value: unknown, what: string) => {
+    if (!Number.isSafeInteger(value) || (value as number) <= 0) errors.push(`${what} must be a positive whole number`);
+  };
+  address(config.recovery, "recovery");
+  whole(config.applyDelayMs, "applyDelayMs");
+  const policy = config.policy;
+  if (!policy) return [...errors, "policy is missing"];
+  if (!policy.allowed?.length) errors.push("policy.allowed must list at least one provider");
+  policy.allowed?.forEach((a, i) => address(a, `policy.allowed[${i}]`));
+  whole(policy.intervalMs, "policy.intervalMs");
+  whole(policy.maxSpend, "policy.maxSpend");
+  whole(policy.maxFee, "policy.maxFee");
+  (policy.tokens ?? []).forEach((t, i) => {
+    const what = `policy.tokens[${i}] (${t.symbol})`;
+    if (!/^[0-9a-f]{56}$/.test(t.policyId)) {
+      errors.push(`${what}: policyId must be 56 hex characters (mint tUSD first, or remove "tokens" for ADA only)`);
+    }
+    if (!/^([0-9a-f]{2}){0,32}$/.test(t.assetName)) errors.push(`${what}: assetName must be hex, at most 32 bytes`);
+    if (!Number.isInteger(t.decimals) || t.decimals < 0 || t.decimals > 18) errors.push(`${what}: decimals must be 0 to 18`);
+    whole(t.maxSpend, `${what}.maxSpend`);
+  });
+  return errors;
 }

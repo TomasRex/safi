@@ -18,4 +18,10 @@ describe("the pause status", () => {
     expect(pauseStatus({ paused: true, resumeAt: now + 60_000 }, true, now)).toBe("resuming");
     expect(pauseStatus({ paused: true, resumeAt: now }, true, now)).toBe("active");
   });
+
+  it("says closed before anything else once the wallet is gone", () => {
+    expect(pauseStatus({ paused: false, resumeAt: null }, false, now, true)).toBe("closed");
+    expect(pauseStatus({ paused: true, resumeAt: null }, true, now, true)).toBe("closed");
+    expect(pauseStatus(null, false, now, true)).toBe("closed");
+  });
 });

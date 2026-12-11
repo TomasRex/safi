@@ -17,6 +17,8 @@ function fakeChain() {
     down: false,
     /** The wallet UTxO, as `state()` reads it. */
     walletInput: { txHash: "aa".repeat(32), outputIndex: 0 },
+    /** The inputs the built transaction spends, as Mesh resolves them. */
+    builtInputs: [] as { txHash: string; outputIndex: number; address: string }[],
   };
   const safi = {
     provider: {
@@ -25,10 +27,12 @@ function fakeChain() {
         return landed.has(hash) ? [{ input: { txHash: hash } }] : [];
       },
     },
-    state: async () => ({ wallet: { utxo: { input: chain.walletInput }, policyIndex: -1 } }),
+    state: async () => ({ wallet: { address: "addr_test1wallet", utxo: { input: chain.walletInput }, policyIndex: -1 } }),
     payTx: async () => {
       const txHash = `tx${++built}`;
-      return { txHash, sign: async () => undefined, submit: async () => undefined };
+      // Give a concurrent call the chance to interleave, as a real build would.
+      await new Promise((r) => setTimeout(r, 20));
+      return { txHash, inputs: chain.builtInputs, sign: async () => undefined, submit: async () => undefined };
     },
   };
   return { safi: safi as unknown as Safi, landed, chain, builds: () => built };
@@ -121,6 +125,30 @@ describe("a late confirmation", () => {
     } finally {
       Date.now = realNow;
     }
+  });
+
+  it("builds one transaction when the same invoice is paid twice at once", async () => {
+    const chain = fakeChain();
+    const { desk: d, log } = desk(chain.safi);
+    const [a, b] = await Promise.all([
+      d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001"),
+      d.pay("addr_test1provider", 20, "ADA", "Retry INV-1001", "INV-1001"),
+    ]);
+    expect(chain.builds()).toBe(1);
+    expect([a.txHash, b.txHash]).toEqual(["tx1", "tx1"]);
+    expect(readAttempts(log).filter((x) => x.outcome === "pending")).toHaveLength(1);
+  });
+
+  it("logs the wallet input the transaction really spends", async () => {
+    const chain = fakeChain();
+    const { desk: d, log } = desk(chain.safi);
+    // The wallet moved between the state read and the build: the build saw the newer UTxO.
+    chain.chain.builtInputs = [
+      { txHash: "cc".repeat(32), outputIndex: 1, address: "addr_test1agentfunds" },
+      { txHash: "bb".repeat(32), outputIndex: 0, address: "addr_test1wallet" },
+    ];
+    await d.pay("addr_test1provider", 20, "ADA", "INV-1001", "INV-1001");
+    expect(readAttempts(log)[0]!.spends).toBe(`${"bb".repeat(32)}#0`);
   });
 
   it("does not block a different invoice", async () => {

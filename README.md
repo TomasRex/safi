@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 99 Aiken tests, then a throwaway Yaci devnet and 46 off-chain tests
+just test       # 99 Aiken tests, then a throwaway Yaci devnet and 51 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
@@ -161,7 +161,7 @@ The pause switch, added later through governance:
 | The wallet is rewritten to policy #1 | [`9788687c…`](https://preprod.cardanoscan.io/transaction/9788687c8eafea43ef3929bd4b16d7966b9cb0aed80a5c3f3a36d71b56a8fd8d) |
 | The agent pays 5 ADA | [`dd4e3a66…`](https://preprod.cardanoscan.io/transaction/dd4e3a66b057667bd77ee82dc37ccbe3acbaf8d061ca9196047b04185ecc8e54) |
 | One human (HUMAN_3) pauses the agent | [`117fff83…`](https://preprod.cardanoscan.io/transaction/117fff836629f1070b4efcf38922b3a4d75b29eb6b8651f58c02eea9ff2635b3) |
-| Two humans resume it, effective 10 minutes later | [`b2c599d9…`](https://preprod.cardanoscan.io/transaction/b2c599d93e71c7d254e63613cfb49f3e5dae08350ed0504b65d9cfd862e9d67c) |
+| Two humans resume it, effective 10 minutes after the end of its validity window (about 12 minutes after it confirmed) | [`b2c599d9…`](https://preprod.cardanoscan.io/transaction/b2c599d93e71c7d254e63613cfb49f3e5dae08350ed0504b65d9cfd862e9d67c) |
 | After the wait, the agent pays 5 ADA again | [`40258e45…`](https://preprod.cardanoscan.io/transaction/40258e450348d4b2166d93394b39c1997077ca3ee8dd26c6cb65cd18f56657da) |
 
 While paused, the chain refused 5 ADA and 10 tUSD (pause switch), and 5 ADA
@@ -289,7 +289,10 @@ The attempt log, the CLI and the panel show the same reason.
    empty.
 3. Copy `deployments/preprod.config.example.json` to
    `deployments/preprod.config.json` and fill in the recovery address and the
-   providers. Then:
+   providers. For tUSD, mint it first (`just -f off-chain/Justfile tusd mint 1000`)
+   and put the policy id it prints in `tokens`; to start with ADA only, delete
+   the `tokens` entry. `deploy` checks the file and refuses placeholders before
+   it sends anything. Then:
 
 ```bash
 just deploy-preprod                         # writes deployments/preprod.json

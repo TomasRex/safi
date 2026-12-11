@@ -161,7 +161,7 @@ async function snapshot(local: boolean) {
     },
     pause: s.pause && {
       ...s.pause,
-      status: pauseStatus(s.pause, Boolean(s.wallet && deployment.policies[s.wallet.policyIndex]?.pauseGuard), s.now),
+      status: pauseStatus(s.pause, Boolean(s.wallet && deployment.policies[s.wallet.policyIndex]?.pauseGuard), s.now, !s.wallet),
     },
     canPause: !PUBLIC && local && Boolean(deployment.pause && env.mnemonics[PAUSER]),
     pauser: PAUSER,

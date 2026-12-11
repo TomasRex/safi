@@ -268,7 +268,22 @@ export class PaymentDesk {
     return index >= 0 ? (this.safi.deployment.policies[index]!.tokens ?? []) : [];
   }
 
-  async pay(
+  /**
+   * Payments from this log run one at a time, in this process. Two calls for
+   * the same invoice (a model calling its tool twice at once) would otherwise
+   * both pass the duplicate check before either logs its attempt, and the
+   * next payment must be built on the UTxO the last one left anyway.
+   */
+  private static queues = new Map<string, Promise<unknown>>();
+
+  pay(...args: Parameters<PaymentDesk["payNow"]>): Promise<Attempt> {
+    const queue = PaymentDesk.queues.get(this.logPath) ?? Promise.resolve();
+    const run = queue.then(() => this.payNow(...args));
+    PaymentDesk.queues.set(this.logPath, run.catch(() => undefined));
+    return run;
+  }
+
+  private async payNow(
     to: string,
     amount: number,
     currency: string,
@@ -320,7 +335,10 @@ export class PaymentDesk {
       await built.sign({ signers: [this.agent] });
       // Logged before the submit: if the confirmation is late, or this process
       // dies, the next run finds the hash and checks it instead of paying again.
-      const input = state.wallet?.utxo.input;
+      // The wallet input the transaction really spends: payTx reads the wallet
+      // again, so it may differ from the state read above.
+      const spent = (built.inputs ?? []).find((i) => i.address === state.wallet?.address);
+      const input = spent ?? state.wallet?.utxo.input;
       const spends = input && `${input.txHash}#${input.outputIndex}`;
       this.log({ ...base, outcome: "pending", txHash: built.txHash, spends });
       sent = built.txHash;
