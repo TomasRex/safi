@@ -30,13 +30,13 @@ enforces, see [`spec/safi.md`](spec/safi.md).
 
 | Layer | What it checks | Where |
 |---|---|---|
-| Attack tests | 27 attack classes, A1 to A27, each with the script that must refuse it | `on-chain/validators/*.test.ak` |
+| Attack tests | 28 attack classes, A1 to A28, each with the script that must refuse it | `on-chain/validators/*.test.ak` |
 | Property tests | The invariants above, on 1,000 random inputs each | `on-chain/validators/properties.test.ak` |
 | Devnet e2e | Real transactions on a local chain: honest payments, attacks, governance, pause, close | `off-chain/src/safi.e2e.test.ts` |
 | Red team | Six prompt-injection techniques fed to a fully compromised agent | e2e, "red team" |
 | Preprod | The same attacks refused on a public testnet, with links | `README.md` |
 
-`just test` runs all of it: 94 Aiken tests, 84 unit and 10 property, then
+`just test` runs all of it: 99 Aiken tests, 89 unit and 10 property, then
 the devnet e2e.
 
 ### Property tests

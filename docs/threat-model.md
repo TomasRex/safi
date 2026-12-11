@@ -28,15 +28,16 @@ whose rejection is checked against the script that must refuse it.
 | A17 | Close the wallet to another address, or skim part of the funds, ADA or tokens | `safi_admin` (recovery fixed at deployment, every asset counted) | `a17_*`, e2e |
 | A18 | Park funds at the wallet address without the NFT | smart wallet `Spend` | `a18_*` |
 | A19 | Pay more of a stablecoin than its budget, at once or split over payments | `token_spending_period_limit` | `a19_*`, e2e |
-| A20 | Understate the stablecoin spent so far, or stretch the validity over two periods | `token_spending_period_limit` | `a20_*` |
+| A20 | Understate the stablecoin spent so far, stretch the validity over two periods, or leave it unbounded | `token_spending_period_limit` | `a20_*` |
 | A21 | Pay the stablecoin to an address outside the provider list | `full_recipient_allow_list` (it checks every output, whatever it carries) | `a21_*`, e2e |
 | A22 | Move a token the policy does not list, such as another token the wallet holds | `asset_allow_list` | `a22_*` |
 | A23 | Rewrite a budget's stored state (say, a huge negative spend) in a permissions update | smart wallet `UpdatePermissions` (kept spenders keep their `Data`; added ones are published, which checks an empty state) | `registration_needs_an_empty_state` |
 
-| A24 | Pay while paused, before the resume time, without showing the pause switch, or with a look-alike switch | `pause_guard` (reads the switch by its NFT) | `a24_*`, e2e |
+| A24 | Pay while paused, before the resume time, with no lower bound, without showing the pause switch, or with a look-alike switch (alone or next to the real one) | `pause_guard` (reads only the NFT of its own pause policy) | `a24_*`, e2e |
 | A25 | The agent resumes itself, or "pauses" to an unpaused state | `pause` (resume needs the human quorum; pause can only set paused) | `a25_*`, e2e |
 | A26 | One human resumes, or the quorum resumes with no wait or straight to unpaused | `pause` | `a26_*` |
 | A27 | Someone outside the humans pauses, or the switch's NFT leaves its address | `pause` | `a27_*` |
+| A28 | Drain ADA through dust: many tiny stablecoin payments, each carrying the minimum ADA an output needs | `lovelace_spending_period_limit` (the ADA that rides with a token counts against the ADA budget) | `a28_*` |
 
 A stablecoin payment also pays some ADA (every output carries a minimum), and
 that ADA still counts against the lovelace budget.

@@ -300,7 +300,10 @@ export class PaymentDesk {
       sent = built.txHash;
       await built.submit();
       try {
-        await waitForTx(this.safi.provider, built.txHash, undefined, this.confirmTimeoutMs);
+        // Wait until the wallet's address shows the new UTxO, not only the tx: a
+        // public indexer can serve the tx first, and the next payment would
+        // then be built on the UTxO this one already spent.
+        await waitForTx(this.safi.provider, built.txHash, state.wallet?.address, this.confirmTimeoutMs);
       } catch {
         return { ...base, outcome: "pending", txHash: built.txHash, error: "sent, not confirmed yet" };
       }

@@ -350,3 +350,81 @@ test lovelace_budget_still_applies() fail {
     },
   )
 }
+
+/// A tUSD payment and extra ADA in one transaction: each budget moves by
+/// its own asset and neither rule overrides the other.
+test ada_and_tusd_in_one_payment() {
+  let extra = 10_000_000
+  let held = 100_000_000
+  let tx = honest()
+  stablecoin_spend_ok(
+    Transaction {
+      ..tx,
+      outputs: [
+        Output {
+          address: provider_a(),
+          value: from_lovelace(ride + extra)
+            |> add(tusd_policy, tusd, 120_000_000),
+          datum: NoDatum,
+          reference_script: None,
+        },
+        wallet_out(
+          held - ride - extra,
+          1_000_000_000 - 120_000_000,
+          10,
+          datum(
+            period_state(period_end, ride + extra),
+            period_state(period_end, 120_000_000),
+          ),
+        ),
+      ],
+    },
+  )
+}
+
+/// A28: dust. A payment of one unit of tUSD still sends the ADA that must
+/// ride with it, and that ADA counts against the lovelace budget: with 1 ADA
+/// of the ADA budget left, a 1-unit tUSD payment carrying 2 ADA is refused,
+/// even recorded honestly and well within the tUSD budget.
+test a28_dust_token_payment_over_the_ada_budget() fail {
+  let held = 100_000_000
+  let left = 1_000_000
+  let tx = honest()
+  stablecoin_spend_ok(
+    Transaction {
+      ..tx,
+      inputs: [
+        transaction.Input {
+          output_reference: fixtures.out_ref(0),
+          output: wallet_out(
+            held,
+            1_000_000_000,
+            10,
+            datum(
+              period_state(period_end, fixtures.max_spend - left),
+              period_state(0, 0),
+            ),
+          ),
+        },
+      ],
+      outputs: [
+        pay_tokens(provider_a(), tusd_policy, tusd, 1),
+        wallet_out(
+          held - ride,
+          1_000_000_000 - 1,
+          10,
+          datum(
+            period_state(period_end, fixtures.max_spend - left + ride),
+            period_state(period_end, 1),
+          ),
+        ),
+      ],
+    },
+  )
+}
+
+/// A20: a tUSD payment whose validity has no upper bound cannot be placed in
+/// one period, so the token budget refuses it.
+test a20_tusd_unbounded_validity() fail {
+  token_limit_ok(Transaction { ..honest(), validity_range: interval.after(now) })
+}

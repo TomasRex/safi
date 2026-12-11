@@ -228,8 +228,15 @@ createServer(async (req, res) => {
     }
     res.writeHead(404).end();
   } catch (error) {
+    const message = String((error as Error)?.message ?? error);
     res.writeHead(500, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: String((error as Error)?.message ?? error) }));
+    if (PUBLIC) {
+      // Public visitors get no server detail (paths, provider URLs); the log has it.
+      console.error(message);
+      res.end(JSON.stringify({ error: "The panel could not read the chain right now. Try again in a minute." }));
+      return;
+    }
+    res.end(JSON.stringify({ error: message }));
   }
 }).listen(PORT, () => {
   console.log(`SAFI panel on http://localhost:${PORT} (${networkName}, ${env.provider.kind}${PUBLIC ? ", public" : ""})`);

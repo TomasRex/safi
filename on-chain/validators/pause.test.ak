@@ -295,3 +295,31 @@ test a27_switch_nft_moved_away() fail {
     },
   )
 }
+
+/// A24: the real switch is paused and the agent adds a look-alike from another
+/// policy, unpaused, with the same token name. `pause_guard` reads only the
+/// NFT of the exact pause policy it was deployed with.
+test a24_paused_switch_next_to_a_fake() fail {
+  let tx = payment_seeing(state(True, None))
+  guard_ok(
+    Transaction {
+      ..tx,
+      reference_inputs: [
+        Input {
+          output_reference: fixtures.out_ref(5),
+          output: pause_output(fake_hash, state(False, None)),
+        },
+        ..tx.reference_inputs
+      ],
+    },
+  )
+}
+
+/// A24: a payment with no lower bound cannot claim to be past a resume time.
+test a24_payment_without_a_lower_bound() fail {
+  let tx = payment_seeing(state(True, Some(now)))
+  guard_ok(
+    Transaction { ..tx, validity_range: interval.before(now + 60_000) },
+  )
+}
+

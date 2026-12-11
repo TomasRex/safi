@@ -13,7 +13,7 @@ three humans and a wait. The same quorum can close the wallet at any time and
 send everything to a recovery address fixed at deployment.
 
 - Specification: [`spec/safi.md`](spec/safi.md)
-- Threat model, attacks A1 to A27 and the tests for each:
+- Threat model, attacks A1 to A28 and the tests for each:
   [`docs/threat-model.md`](docs/threat-model.md)
 - Security: guarantees, property tests, the red-team battery and known
   limits: [`SECURITY.md`](SECURITY.md)
@@ -25,7 +25,7 @@ From a fresh clone, with no keys and no configuration:
 
 ```bash
 just build      # compile the validators, then the TypeScript SDK
-just test       # 94 Aiken tests, then a throwaway Yaci devnet and 29 off-chain tests
+just test       # 99 Aiken tests, then a throwaway Yaci devnet and 29 off-chain tests
 just frontend   # the panel over the live preprod wallet, at http://localhost:5173
 ```
 
@@ -252,7 +252,7 @@ just build    # blueprint first, then the off-chain library
 just test     # on-chain tests, then a throwaway devnet and the end-to-end tests
 ```
 
-`just test` runs the 94 Aiken tests (honest paths, every attack, and 10
+`just test` runs the 99 Aiken tests (honest paths, every attack, and 10
 property tests on 1,000 random inputs each), then
 starts a devnet and submits real transactions: a deployment, honest payments,
 the attacks the chain must refuse, a policy change through the waiting period,
